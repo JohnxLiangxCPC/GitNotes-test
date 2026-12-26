@@ -1,7 +1,7 @@
 name: Apple editor recovery
 on:
   push:
-    branches: [ios-webview]
+    branches: [macos-arm64-webview]
     paths:
       - 'android/editor/**'
       - 'apple/**'
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad]
+        device: [macos]
     steps:
       - uses: actions/checkout@v6
         with:
