@@ -4,7 +4,7 @@ on:
     branches: [apple-webview, macos-webview]
     paths:
       - 'android/editor/**'
-      - 'apple/**'
+      - 'webview/**'
       - '.github/workflows/apple-webview.yml'
 permissions:
   contents: read
@@ -24,4 +24,4 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
-          python3 apple/run.py ${{ matrix.device }} android/editor
+          python3 webview/run.py ${{ matrix.device }} android/editor

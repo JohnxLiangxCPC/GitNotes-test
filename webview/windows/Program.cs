@@ -1,0 +1,72 @@
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+sealed class Probe : Form
+{
+    private const string Host = "tauri.localhost";
+    private const string Origin = "https://" + Host + "/";
+    private readonly WebView2 web = new() { Dock = DockStyle.Fill };
+    private readonly List<string> events = new();
+    private readonly string folder, mode, report;
+
+    private Probe(string folder, string mode, string report)
+    {
+        this.folder = folder;
+        this.mode = mode;
+        this.report = report;
+        ClientSize = new Size(840, 640);
+        Controls.Add(web);
+        Shown += async (_, _) =>
+        {
+            try { await StartAsync(); }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e.GetType().Name);
+                Mark("failed-start");
+            }
+        };
+    }
+
+    private void Mark(string step)
+    {
+        if (events.Count >= 32 || step.Length > 128) throw new InvalidDataException();
+        events.Add(step);
+        var json = JsonSerializer.Serialize(new { pid = Environment.ProcessId, mode, events });
+        File.WriteAllText(report + ".tmp", json);
+        File.Move(report + ".tmp", report, true);
+    }
+
+    private async Task StartAsync()
+    {
+        Mark("windows");
+        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(folder, "profile"));
+        await web.EnsureCoreWebView2Async(env);
+        var core = web.CoreWebView2;
+        var version = core.Environment.BrowserVersionString;
+        File.WriteAllText(report + ".version", version);
+        core.SetVirtualHostNameToFolderMapping(Host, Path.Combine(folder, "assets"),
+                                                CoreWebView2HostResourceAccessKind.DenyCors);
+        core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Origin + "index.html#");
+        core.NavigationCompleted += (_, e) => { if (!e.IsSuccess) Mark("failed-navigation"); };
+        core.ProcessFailed += (_, _) => Mark("failed-process");
+        core.WebMessageReceived += (_, e) =>
+        {
+            if (!e.Source.StartsWith(Origin + "index.html")) throw new InvalidDataException();
+            Mark(e.TryGetWebMessageAsString());
+        };
+        var driver = File.ReadAllText(Path.Combine(folder, "driver.js"));
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(
+            "const retryQuota = " + (mode == "retry" ? "true" : "false") + ";\n" + driver);
+        Activate();
+        web.Focus();
+        core.Navigate(Origin + "index.html#" + (mode == "retry" ? "quota" : mode));
+    }
+
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new Probe(args[0], args[1], args[2]));
+    }
+}
