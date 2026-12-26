@@ -1,0 +1,104 @@
+"""Exercise only a fresh, isolated editor fixture APK on a dedicated AOSP emulator."""
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import time
+from zipfile import ZipFile
+
+PACKAGE = "dev.gitnotes.test.editor"
+EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
+RECEIPT = f"recovered-{len(EXPECTED)}-{hashlib.sha256(EXPECTED).hexdigest()}"
+
+
+def require(ok, stage):
+    if not ok:
+        raise RuntimeError(f"Editor test failed at {stage}")
+
+
+def verify_install(adb, digest):
+    package = adb("shell", "pm", "path", PACKAGE)
+    match = re.fullmatch(r"package:(/data/app/(?:[A-Za-z0-9_.~=+-]+/)+base[.]apk)", package)
+    require(match and not {".", ".."}.intersection(match[1].split("/")), "package location")
+    path = match[1]
+    require(adb("shell", "sha256sum", path).split() == [digest, path], "installed APK digest")
+
+
+def launch(adb, recover):
+    status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity",
+                 "--ez", "recover", str(recover).lower())
+    require("Status: ok" in status.splitlines(), "activity launch")
+    pid = adb("shell", "pidof", PACKAGE)
+    require(re.fullmatch("[1-9][0-9]*", pid), "single activity process")
+    return pid
+
+
+def wait_for(adb, pid, expected):
+    deadline = time.monotonic() + 45
+    while True:
+        marks = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorFixture:I", "*:S")
+        events = [s for s in marks.splitlines() if re.fullmatch("[a-z0-9-]{1,128}", s)]
+        if any(item.startswith("failed-") for item in events):
+            raise RuntimeError(f"Activity reported failure: {events}")
+        if expected in events:
+            return events
+        if time.monotonic() >= deadline or any(s.startswith("recovered-") for s in events):
+            raise RuntimeError(f"Missing {expected}, received {events}")
+        time.sleep(0.3)
+
+
+def verify_events(events):
+    require(events == ["ready", "edited-1", "saved-1", "edited-2", "pending-2", "saved-2"],
+            f"background checkpoint order {events}")
+
+
+def exercise(adb, apk):
+    require(adb("shell", "getprop", "ro.kernel.qemu") == "1"
+            and adb("shell", "getprop", "ro.product.cpu.abi") == "x86_64"
+            and adb("shell", "getprop", "sys.boot_completed") == "1"
+            and adb("shell", "am", "get-current-user") == "0"
+            and adb("shell", "id", "-u") == "2000", "dedicated emulator")
+    packages = ("shell", "pm", "list", "packages", "-u", PACKAGE)
+    require(not adb(*packages), "clean install")
+    digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+    with ZipFile(apk) as archive:
+        module = archive.read("assets/editor.js")
+        require(module == apk.with_name("editor.js").read_bytes(), "embedded module")
+    install = adb("install", "-R", "-t", "--user", "0", str(apk))
+    require(install.splitlines()[-1:] == ["Success"], "fresh installation")
+    verify_install(adb, digest)
+    try:
+        pid = launch(adb, False)
+        wait_for(adb, pid, "ready")
+        adb("shell", "input", "keyevent", "KEYCODE_A")
+        wait_for(adb, pid, "saved-1")
+        adb("shell", "input", "keyevent", "KEYCODE_B", "KEYCODE_HOME")
+        events = wait_for(adb, pid, "saved-2")
+        print("Edit phase", events, flush=True)
+        verify_events(events)
+        adb("shell", "am", "force-stop", PACKAGE)
+        require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "force stop")
+        second = launch(adb, True)
+        require(second != pid, "new process")
+        require(wait_for(adb, second, RECEIPT) == [RECEIPT], "recovered bytes")
+        print("Recovery phase", RECEIPT, flush=True)
+    finally:
+        verify_install(adb, digest)
+        require(adb("uninstall", PACKAGE) == "Success" and not adb(*packages), "clean uninstall")
+    print("PASS editor restart, exact Markdown and clean uninstall")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("apk", type=Path)
+    args = parser.parse_args()
+    require(re.fullmatch(r"emulator-[0-9]+", args.serial), "emulator serial")
+
+    def adb(*commands):
+        result = subprocess.run(["adb", "-s", args.serial, *commands], text=True,
+                                capture_output=True, timeout=90, check=True)
+        return result.stdout.strip()
+
+    exercise(adb, args.apk)

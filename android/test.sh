@@ -5,7 +5,8 @@ api="$1"
 [[ "$api" = 35 || "$api" = 36 ]]
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 image="system-images;android-$api;default;x86_64"
-sdkmanager --install "$image" "emulator" </dev/null
+sdkmanager --install "$image" "emulator" "platforms;android-35" "build-tools;35.0.0" </dev/null
+bash editor/build.sh "$PWD/editor"
 grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-$api/default/x86_64/source.properties"
 export ANDROID_USER_HOME="$RUNNER_TEMP/webview-user"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
@@ -52,3 +53,4 @@ done
 sha256sum drafts.js
 python3 android_webview.py --serial emulator-5580 --recovery --timeout 120
 [[ -z "$("${device[@]}" reverse --list | tr -d '\r\n')" ]]
+python3 editor/run.py --serial emulator-5580 editor/fixture.apk
