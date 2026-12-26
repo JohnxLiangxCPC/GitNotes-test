@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # Run this isolated Rust test harness against the simulator runtime, not macOS.
 set -euo pipefail
-target=aarch64-apple-ios-sim
+case "$(uname -m)" in
+  arm64) target=aarch64-apple-ios-sim ;;
+  x86_64) target=x86_64-apple-ios ;;
+  *) exit 1 ;;
+esac
+rustup target add "$target"
 binary=$(cargo test --locked --lib --no-run --target "$target" --message-format=json |
   python3 -c 'import sys,json
 paths=[r["executable"] for r in map(json.loads,sys.stdin) if r.get("reason")=="compiler-artifact" and r.get("executable") and r["profile"]["test"]]
 assert len(paths)==1,paths
 print(paths[0])')
 test -x "$binary"
-xcrun vtool -show-build "$binary" | grep 'platform IOSSIMULATOR'
+xcrun vtool -show-build "$binary" | tee "$RUNNER_TEMP/target.txt"
+grep -E 'platform +IOSSIMULATOR' "$RUNNER_TEMP/target.txt"
 xcrun simctl list devices available -j > "$RUNNER_TEMP/available.json"
 for kind in iPhone iPad; do
   udid=$(python3 - "$kind" "$RUNNER_TEMP/available.json" <<'PY'
