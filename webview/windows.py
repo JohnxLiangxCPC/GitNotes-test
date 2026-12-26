@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-from run import ROOT, require, scenarios, verify
+from run import ROOT, TEXT, receipt, require, scenarios, verify
 
 
 def prepare(folder, source):
@@ -51,7 +51,23 @@ def clear_profile(profile):
             sleep(0.5)
 
 
-def run(source, merge_stall=False):
+def windows_plan(merge_stall, ime):
+    # Run before merge, whose last recovery intentionally retains its draft.
+    ordinary = scenarios(merge_stall)
+    if not ime:
+        return ordinary
+    selected = ["ready", "selected", "saved-1", "held-phonetic", "held-candidate"]
+    original = receipt(TEXT[:-1])
+    return [
+        ("ime-stop", selected), ("recover", [original]),
+        ("ime-cancel", selected + ["restored-selection"]), ("recover", [original]),
+        ("ime", ["ready", "saved-1", "held-phonetic", "held-candidate", "saved-2"]),
+        ("recover", [receipt(TEXT[:-1] + "妳📝".encode())]),
+        *ordinary,
+    ]
+
+
+def run(source, merge_stall=False, ime=False):
     import _winapi
 
     with TemporaryDirectory() as temp:
@@ -67,7 +83,7 @@ def run(source, merge_stall=False):
         pids = set()
         versions = set()
         browsers = []
-        for number, (mode, events) in enumerate(scenarios(merge_stall), 1):
+        for number, (mode, events) in enumerate(windows_plan(merge_stall, ime), 1):
             report = folder / f"events-{number}.json"
             expected = ["windows", *events]
             with subprocess.Popen([binary, folder, mode, report]) as process:
@@ -111,5 +127,6 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("assets", type=Path)
     parser.add_argument("--merge-stall", action="store_true", help="Interrupt the second merge save and block reads")
+    parser.add_argument("--ime", action="store_true", help="Check interrupted, cancelled and committed input")
     args = parser.parse_args()
-    run(args.assets.resolve(), args.merge_stall)
+    run(args.assets.resolve(), args.merge_stall, args.ime)

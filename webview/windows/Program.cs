@@ -50,6 +50,29 @@ sealed class Probe : Form
         }
     }
 
+    // Restrict input to fixed test strings in this isolated WebView. No
+    // keyboard installation, system-wide input or remote debugging port.
+    private async Task ComposeAsync(CoreWebView2 core, string step)
+    {
+        if (mode is not ("ime" or "ime-cancel" or "ime-stop")) return;
+        if (step == "held-candidate" && mode == "ime")
+        {
+            await core.CallDevToolsProtocolMethodAsync("Input.insertText",
+                JsonSerializer.Serialize(new { text = "妳📝" }));
+            return;
+        }
+        string? text = step switch
+        {
+            "saved-1" => "ni",
+            "held-phonetic" => "你",
+            "held-candidate" when mode == "ime-cancel" => "",
+            _ => null
+        };
+        if (text is null) return;
+        await core.CallDevToolsProtocolMethodAsync("Input.imeSetComposition",
+            JsonSerializer.Serialize(new { text, selectionStart = text.Length, selectionEnd = text.Length }));
+    }
+
     private async Task StartAsync()
     {
         Mark("windows");
@@ -64,10 +87,17 @@ sealed class Probe : Form
         core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Origin + "index.html#");
         core.NavigationCompleted += (_, e) => { if (!e.IsSuccess) Mark("failed-navigation"); };
         core.ProcessFailed += (_, _) => Mark("failed-process");
-        core.WebMessageReceived += (_, e) =>
+        core.WebMessageReceived += async (_, e) =>
         {
             if (!e.Source.StartsWith(Origin + "index.html")) throw new InvalidDataException();
-            Mark(e.TryGetWebMessageAsString());
+            var step = e.TryGetWebMessageAsString();
+            Mark(step);
+            try { await ComposeAsync(core, step); }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.GetType().Name);
+                Mark("failed-composition");
+            }
         };
         var driver = File.ReadAllText(Path.Combine(folder, "driver.js"));
         await core.AddScriptToExecuteOnDocumentCreatedAsync(

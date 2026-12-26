@@ -17,7 +17,8 @@
     const event = line.slice("fixture:".length);
     send(event);
     if (event === "ready") setTimeout(() => insert("a"), 20);
-    if (event === "saved-1") setTimeout(() => insert("b"), 20);
+    // Composition fixtures send their own input through the native host.
+    if (event === "saved-1" && !location.hash.startsWith("#ime")) setTimeout(() => insert("b"), 20);
     if (retryQuota && event === "retry-ready") {
       setTimeout(() => {
         const button = document.activeElement;
