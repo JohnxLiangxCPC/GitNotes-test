@@ -10,7 +10,15 @@ from zipfile import ZipFile
 
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
-RECEIPT = f"recovered-{len(EXPECTED)}-{hashlib.sha256(EXPECTED).hexdigest()}"
+SCENARIOS = ("background", "quota-close", "quota-retry")
+
+
+def receipt(data):
+    return f"recovered-{len(data)}-{hashlib.sha256(data).hexdigest()}"
+
+
+RECEIPT = receipt(EXPECTED)
+PREVIOUS = receipt(EXPECTED.removesuffix(b"b"))
 
 
 def require(ok, stage):
@@ -37,9 +45,9 @@ def verify_install(adb, digest):
     require(adb("shell", "sha256sum", path).split() == [digest, path], "installed APK digest")
 
 
-def launch(adb, recover):
+def launch(adb, recover, *, quota=False):
     status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity",
-                 "--ez", "recover", str(recover).lower())
+                 "--ez", "recover", str(recover).lower(), "--ez", "quota", str(quota).lower())
     require("Status: ok" in status.splitlines(), "activity launch")
     pid = adb("shell", "pidof", PACKAGE)
     require(re.fullmatch("[1-9][0-9]*", pid), "single activity process")
@@ -81,12 +89,19 @@ def wait_for(adb, pid, expected):
         time.sleep(0.3)
 
 
-def verify_events(events):
-    require(events == ["ready", "edited-1", "saved-1", "edited-2", "pending-2", "saved-2"],
-            f"background checkpoint order {events}")
+def verify_events(events, scenario="background"):
+    expected = ["ready", "edited-1", "saved-1", "edited-2"]
+    if scenario == "background":
+        expected.extend(["pending-2", "saved-2"])
+    else:
+        expected.extend(["body-queued", "quota-denied", "storage-failed", "rollback-verified", "retry-ready"])
+        if scenario == "quota-retry":
+            expected.extend(["retry", "saved-2"])
+    require(scenario in SCENARIOS and events == expected, f"{scenario} checkpoint order {events}")
 
 
-def exercise(adb, apk):
+def exercise(adb, apk, scenario="background"):
+    require(scenario in SCENARIOS, "test scenario")
     require(adb("shell", "getprop", "ro.kernel.qemu") == "1"
             and adb("shell", "getprop", "ro.product.cpu.abi") == "x86_64"
             and adb("shell", "getprop", "sys.boot_completed") == "1"
@@ -101,22 +116,33 @@ def exercise(adb, apk):
     confirm_install(install)
     verify_install(adb, digest)
     try:
-        pid = launch(adb, False)
+        quota = scenario != "background"
+        pid = launch(adb, False, quota=quota)
         wait_for(adb, pid, "ready")
         await_focus(adb, pid)
         adb("shell", "input", "keyevent", "KEYCODE_A")
         wait_for(adb, pid, "saved-1")
         await_focus(adb, pid)
-        adb("shell", "input", "keyevent", "KEYCODE_B", "KEYCODE_HOME")
-        events = wait_for(adb, pid, "saved-2")
-        print("Edit phase", events, flush=True)
-        verify_events(events)
+        if quota:
+            adb("shell", "input", "keyevent", "KEYCODE_B")
+            events = wait_for(adb, pid, "retry-ready")
+            verify_events(events, "quota-close")
+            if scenario == "quota-retry":
+                await_focus(adb, pid)
+                adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+                events = wait_for(adb, pid, "saved-2")
+        else:
+            adb("shell", "input", "keyevent", "KEYCODE_B", "KEYCODE_HOME")
+            events = wait_for(adb, pid, "saved-2")
+        print("Edit phase", scenario, events, flush=True)
+        verify_events(events, scenario)
         adb("shell", "am", "force-stop", PACKAGE)
         require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "force stop")
         second = launch(adb, True)
         require(second != pid, "new process")
-        require(wait_for(adb, second, RECEIPT) == [RECEIPT], "recovered bytes")
-        print("Recovery phase", RECEIPT, flush=True)
+        expected = PREVIOUS if scenario == "quota-close" else RECEIPT
+        require(wait_for(adb, second, expected) == [expected], "recovered bytes")
+        print("Recovery phase", scenario, expected, flush=True)
     finally:
         verify_install(adb, digest)
         require(adb("uninstall", PACKAGE) == "Success", "clean uninstall")
@@ -128,6 +154,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
     parser.add_argument("apk", type=Path)
+    parser.add_argument("--scenario", choices=SCENARIOS, default="background")
     args = parser.parse_args()
     require(re.fullmatch(r"emulator-[0-9]+", args.serial), "emulator serial")
 
@@ -137,4 +164,4 @@ if __name__ == "__main__":
                                 stderr=subprocess.STDOUT if commands[0] == "install" else None)
         return result.stdout.strip()
 
-    exercise(adb, args.apk)
+    exercise(adb, args.apk, args.scenario)
