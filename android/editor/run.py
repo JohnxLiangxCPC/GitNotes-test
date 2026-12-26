@@ -17,6 +17,17 @@ def require(ok, stage):
         raise RuntimeError(f"Editor test failed at {stage}")
 
 
+def check_absent(adb):
+    packages = adb("shell", "pm", "list", "packages", "-u").splitlines()
+    require("package:android" in packages and "package:" + PACKAGE not in packages, "clean install")
+
+
+def confirm_install(output):
+    lines = output.splitlines()
+    require(lines.count("Success") == 1 and not any(
+        "Failure" in line or "failed" in line.lower() for line in lines), "fresh installation")
+
+
 def verify_install(adb, digest):
     package = adb("shell", "pm", "path", PACKAGE)
     match = re.fullmatch(r"package:(/data/app/(?:[A-Za-z0-9_.~=+-]+/)+base[.]apk)", package)
@@ -59,14 +70,13 @@ def exercise(adb, apk):
             and adb("shell", "getprop", "sys.boot_completed") == "1"
             and adb("shell", "am", "get-current-user") == "0"
             and adb("shell", "id", "-u") == "2000", "dedicated emulator")
-    packages = ("shell", "pm", "list", "packages", "-u", PACKAGE)
-    require(not adb(*packages), "clean install")
+    check_absent(adb)
     digest = hashlib.sha256(apk.read_bytes()).hexdigest()
     with ZipFile(apk) as archive:
         module = archive.read("assets/editor.js")
         require(module == apk.with_name("editor.js").read_bytes(), "embedded module")
-    install = adb("install", "-R", "-t", "--user", "0", str(apk))
-    require(install.splitlines()[-1:] == ["Success"], "fresh installation")
+    install = adb("install", "--no-incremental", "-R", "-t", "--user", "0", str(apk))
+    confirm_install(install)
     verify_install(adb, digest)
     try:
         pid = launch(adb, False)
@@ -85,7 +95,8 @@ def exercise(adb, apk):
         print("Recovery phase", RECEIPT, flush=True)
     finally:
         verify_install(adb, digest)
-        require(adb("uninstall", PACKAGE) == "Success" and not adb(*packages), "clean uninstall")
+        require(adb("uninstall", PACKAGE) == "Success", "clean uninstall")
+        check_absent(adb)
     print("PASS editor restart, exact Markdown and clean uninstall")
 
 
@@ -98,7 +109,8 @@ if __name__ == "__main__":
 
     def adb(*commands):
         result = subprocess.run(["adb", "-s", args.serial, *commands], text=True,
-                                capture_output=True, timeout=90, check=True)
+                                stdout=subprocess.PIPE, timeout=90, check=True,
+                                stderr=subprocess.STDOUT if commands[0] == "install" else None)
         return result.stdout.strip()
 
     exercise(adb, args.apk)
