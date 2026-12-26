@@ -9,6 +9,7 @@ sealed class Probe : Form
     private readonly WebView2 web = new() { Dock = DockStyle.Fill };
     private readonly List<string> events = new();
     private readonly string folder, mode, report;
+    private uint browserPid;
 
     private Probe(string folder, string mode, string report)
     {
@@ -32,7 +33,7 @@ sealed class Probe : Form
     {
         if (events.Count >= 32 || step.Length > 128) throw new InvalidDataException();
         events.Add(step);
-        var json = JsonSerializer.Serialize(new { pid = Environment.ProcessId, mode, events });
+        var json = JsonSerializer.Serialize(new { pid = Environment.ProcessId, browserPid, mode, events });
         File.WriteAllText(report + ".tmp", json);
         // Windows may briefly lock the old receipt while the host reads it.
         for (int attempt = 0; ; attempt++)
@@ -55,6 +56,7 @@ sealed class Probe : Form
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(folder, "profile"));
         await web.EnsureCoreWebView2Async(env);
         var core = web.CoreWebView2;
+        browserPid = core.BrowserProcessId;
         var version = core.Environment.BrowserVersionString;
         File.WriteAllText(report + ".version", version);
         core.SetVirtualHostNameToFolderMapping(Host, Path.Combine(folder, "assets"),

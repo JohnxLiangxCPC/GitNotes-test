@@ -25,7 +25,35 @@ def prepare(folder, source):
         print(path.name, sha256(path.read_bytes()).hexdigest(), flush=True)
 
 
+def stop_host(process, browser, api):
+    # The app and the out-of-process WebView2 storage engine have different
+    # lifetimes. Wait on the exact browser handle acquired before app death.
+    try:
+        process.kill()
+        process.wait(timeout=15)
+        if browser is not None:
+            require(api.WaitForSingleObject(browser, 30000) == api.WAIT_OBJECT_0,
+                    "WebView2 still owns the test profile")
+    finally:
+        if browser is not None:
+            api.CloseHandle(browser)
+
+
+def clear_profile(profile):
+    for attempt in range(60):
+        try:
+            shutil.rmtree(profile)
+            return
+        except OSError as error:
+            # Sharing violations and late cache writes can outlive the browser.
+            if getattr(error, "winerror", None) not in (5, 32, 145) or attempt == 59:
+                raise
+            sleep(0.5)
+
+
 def run(source, merge_stall=False):
+    import _winapi
+
     with TemporaryDirectory() as temp:
         folder = Path(temp)
         prepare(folder, source)
@@ -38,10 +66,12 @@ def run(source, merge_stall=False):
         binary = folder / "bin/Probe.exe"
         pids = set()
         versions = set()
+        browsers = []
         for number, (mode, events) in enumerate(scenarios(merge_stall), 1):
             report = folder / f"events-{number}.json"
             expected = ["windows", *events]
             with subprocess.Popen([binary, folder, mode, report]) as process:
+                browser = None
                 try:
                     pid = process.pid
                     require(pid not in pids, "Expected a new editor process")
@@ -52,14 +82,19 @@ def run(source, merge_stall=False):
                         require(process.poll() is None, "Unexpected WebView2 app exit")
                         if report.exists():
                             data = json.loads(report.read_bytes())
+                            if data.get("browserPid") and browser is None:
+                                require(data["pid"] == pid and data["browserPid"] != pid, "Invalid browser owner")
+                                browser = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, data["browserPid"])
+                                browsers.append(data["browserPid"])
                             if verify(data, pid, mode, expected):
+                                require(browser is not None and data["browserPid"] == browsers[-1],
+                                        "Missing or changed browser")
                                 break
                         sleep(0.15)
                     else:
                         raise RuntimeError("Timeout at {}: {}".format(mode, data))
                 finally:
-                    process.kill()
-                    process.wait(timeout=15)
+                    stop_host(process, browser, _winapi)
             require(verify(json.loads(report.read_bytes()), pid, mode, expected), "Missing final event")
             version = Path(str(report) + ".version").read_text()
             require(re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version), "Invalid WebView2 version")
@@ -67,13 +102,8 @@ def run(source, merge_stall=False):
             print("PASS", "windows", number, mode, pid, *events, flush=True)
         require(len(versions) == 1, "WebView2 changed during the run")
         print("WebView2 version", versions.pop())
-        # Wait for the last browser process to release its profile.
-        for _ in range(60):
-            try:
-                shutil.rmtree(folder / "profile")
-                break
-            except PermissionError:
-                sleep(0.5)
+        clear_profile(folder / "profile")
+        print("WebView2 exited", *browsers, flush=True)
     print("COMPLETE", "windows", len(pids))
 
 
