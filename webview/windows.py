@@ -33,7 +33,7 @@ def run(source):
         project.mkdir()
         for name in ("Probe.csproj", "Program.cs"):
             shutil.copyfile(ROOT / "windows" / name, project / name)
-        subprocess.run(["dotnet", "build", "-c", "Release", "-o", str(folder / "bin")],
+        subprocess.run(["dotnet", "build", "-warnaserror:MSB3277", "-c", "Release", "-o", str(folder / "bin")],
                        cwd=project, check=True, timeout=240)
         binary = folder / "bin/Probe.exe"
         pids = set()

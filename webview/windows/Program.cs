@@ -34,7 +34,19 @@ sealed class Probe : Form
         events.Add(step);
         var json = JsonSerializer.Serialize(new { pid = Environment.ProcessId, mode, events });
         File.WriteAllText(report + ".tmp", json);
-        File.Move(report + ".tmp", report, true);
+        // Windows may briefly lock the old receipt while the host reads it.
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Move(report + ".tmp", report, true);
+                break;
+            }
+            catch (IOException e) when (attempt < 20 && (e.HResult & 0xffff) == 32)
+            {
+                Thread.Sleep(10);
+            }
+        }
     }
 
     private async Task StartAsync()
