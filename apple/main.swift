@@ -1,0 +1,131 @@
+// Runs in a temporary macOS app or iOS Simulator app with a unique bundle ID.
+import Foundation
+import WebKit
+import CryptoKit
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
+
+@MainActor final class Fixture: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate {
+    private var events: [String] = []
+    private let mode = CommandLine.arguments[1]
+    private let assets = Bundle.main.resourceURL!
+    private var reportURL: URL {
+        #if os(iOS)
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #else
+        let dir = Bundle.main.bundleURL.deletingLastPathComponent()
+        #endif
+        return dir.appendingPathComponent("events-\(CommandLine.arguments[2]).json")
+    }
+
+    func mark(_ event: String) {
+        guard events.count < 32, event.range(of: "^[a-z0-9-]{1,128}$", options: .regularExpression) != nil else {
+            fatalError("Unexpected fixture message")
+        }
+        events.append(event)
+        let report: [String: Any] = ["pid": ProcessInfo.processInfo.processIdentifier,
+                                     "mode": mode, "events": events]
+        try! JSONSerialization.data(withJSONObject: report).write(to: reportURL, options: .atomic)
+    }
+
+    func makeView() -> WKWebView {
+        #if os(iOS)
+        mark(UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+        #else
+        mark("macos")
+        #endif
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(self, forURLScheme: "tauri")
+        let controls = config.userContentController
+        controls.add(self, name: "checkpoint")
+        controls.add(self, name: "digest")
+        let driver = try! String(contentsOf: assets.appendingPathComponent("driver.js"), encoding: .utf8)
+        controls.addUserScript(WKUserScript(source: "const retryQuota = \(mode == "retry");\n" + driver,
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = self
+        return view
+    }
+
+    func open(_ view: WKWebView) {
+        let fragment = mode == "retry" ? "quota" : mode
+        view.load(URLRequest(url: URL(string: "tauri://localhost/index.html#\(fragment)")!))
+    }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url, url.host == "localhost",
+              ["/index.html", "/probe.js", "/editor.js"].contains(url.path),
+              let body = try? Data(contentsOf: assets.appendingPathComponent(url.lastPathComponent)) else {
+            task.didFailWithError(URLError(.resourceUnavailable))
+            return
+        }
+        let mime = url.pathExtension == "js" ? "text/javascript" : "text/html"
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
+            "Content-Type": mime + "; charset=utf-8", "Access-Control-Allow-Origin": "*",
+            "Content-Security-Policy": "default-src 'none'; script-src tauri:; style-src 'unsafe-inline'"
+        ])!
+        task.didReceive(response)
+        task.didReceive(body)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { mark("failed-web-process") }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        mark("failed-navigation")
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) { mark("failed-provisional") }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let text = message.body as? String else {
+            mark("failed-message")
+            return
+        }
+        if message.name == "digest" {
+            // Custom origins don't reliably expose SubtleCrypto. Hash only the
+            // synthetic test note in this process, without logging its content.
+            let body = Data(text.utf8)
+            let sha = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+            mark("recovered-\(body.count)-\(sha)")
+        } else {
+            mark(text)
+        }
+    }
+}
+
+#if os(iOS)
+final class Delegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    let fixture = Fixture()
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let win = UIWindow(frame: UIScreen.main.bounds)
+        let root = UIViewController()
+        let view = fixture.makeView()
+        root.view = view
+        win.rootViewController = root
+        window = win
+        win.makeKeyAndVisible()
+        fixture.open(view)
+        return true
+    }
+}
+UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Delegate.self))
+#else
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let fixture = Fixture()
+let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 640),
+                      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+let view = fixture.makeView()
+window.contentView = view
+window.makeKeyAndOrderFront(nil)
+window.makeFirstResponder(view)
+app.activate(ignoringOtherApps: true)
+fixture.open(view)
+app.run()
+#endif

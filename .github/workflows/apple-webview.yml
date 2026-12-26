@@ -1,0 +1,27 @@
+name: Apple editor recovery
+on:
+  push:
+    branches: [apple-webview]
+    paths:
+      - 'android/editor/**'
+      - 'apple/**'
+      - '.github/workflows/apple-webview.yml'
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: macos-15-intel
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [macos, iphone, ipad]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Exercise the bundled editor in WKWebView
+        run: |
+          sw_vers
+          xcodebuild -version
+          python3 apple/run.py ${{ matrix.device }} android/editor
