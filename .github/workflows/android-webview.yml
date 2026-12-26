@@ -1,0 +1,25 @@
+name: Android draft recovery
+on:
+  push:
+    branches: [android-webview]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-webview.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  webview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run a local recovery page in the system WebView
+        run: bash android/test.sh ${{ matrix.api }}
