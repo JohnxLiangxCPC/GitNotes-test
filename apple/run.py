@@ -47,13 +47,29 @@ def assets(source, dest):
     for name in ("index.html", "editor.js", "licenses.md"):
         shutil.copyfile(source / name, dest / name)
     shutil.copyfile(ROOT / "driver.js", dest / "driver.js")
-    # Only adapt the receipt in the scenario script. Keep the app module intact.
+    # Adapt only the scenario script. Keep the app module intact.
     js = (source / "probe.js").read_text()
     start = js.index("async function receipt(source) {")
     end = js.index("\n}", start)
     require("crypto.subtle.digest" in js[start:end] and "report(" in js[start:end], "Unknown receipt")
     js = js[:start] + """async function receipt(source) {
   window.webkit.messageHandlers.digest.postMessage(source);""" + js[end:]
+    # A web page alone cannot reliably request initial input focus on iOS.
+    # The host focuses the mounted field, then the original checks still run.
+    marker = '  view.focus();\n  for (let i = 0;'
+    require(js.count(marker) == 1, "Unknown focus step")
+    js = js.replace(marker, '  requestFocus();\n' + marker)
+    js = js.replace('  input.focus();', '  requestFocus();\n  await until(() => document.activeElement === input);\n  input.focus();')
+    fallback = 'run().catch(() => report("failed-probe"));'
+    require(js.count(fallback) == 1, "Unknown error callback")
+    js = js.replace(fallback, """function requestFocus() {
+  window.webkit.messageHandlers.focusEditor.postMessage("focus");
+}
+run().catch((error) => {
+  const kind = String(error?.name || "error").toLowerCase().replace(/[^a-z]/g, "").slice(0, 32);
+  const line = Number.isInteger(error?.line) ? error.line : 0;
+  report("failed-probe-" + kind + "-" + line + (document.hasFocus() ? "-active" : "-inactive"));
+});""")
     (dest / "probe.js").write_text(js)
     for name in ("editor.js", "probe.js", "driver.js"):
         print(name, sha256((dest / name).read_bytes()).hexdigest(), flush=True)
@@ -108,6 +124,7 @@ def installed(device, identifier, app):
     require(re.fullmatch("[a-fA-F0-9-]{36}", udid), "Missing new simulator ID")
     try:
         sim("bootstatus", udid, "-b", timeout=900)
+        print("Simulator ready", device, flush=True)
         sim("install", udid, str(app), timeout=180)
         data = Path(sim("get_app_container", udid, identifier, "data"))
         require(data.is_absolute() and data.is_dir(), "Missing installed app data")

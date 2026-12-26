@@ -42,6 +42,7 @@ import AppKit
         let controls = config.userContentController
         controls.add(self, name: "checkpoint")
         controls.add(self, name: "digest")
+        controls.add(self, name: "focusEditor")
         let driver = try! String(contentsOf: assets.appendingPathComponent("driver.js"), encoding: .utf8)
         controls.addUserScript(WKUserScript(source: "const retryQuota = \(mode == "retry");\n" + driver,
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -85,7 +86,24 @@ import AppKit
             mark("failed-message")
             return
         }
-        if message.name == "digest" {
+        if message.name == "focusEditor" {
+            // Match a host-triggered editing gesture on mobile WebKit. The page
+            // still requires real DOM focus and checks every post-edit byte.
+            guard let view = message.webView, text == "focus" else {
+                mark("failed-focus-request")
+                return
+            }
+            view.evaluateJavaScript("""
+                (() => {
+                    const field = document.querySelector('textarea, .cm-content');
+                    if (!field) return false;
+                    field.focus();
+                    return document.activeElement === field;
+                })()
+                """) { result, error in
+                if error != nil || result as? Bool != true { self.mark("failed-editor-focus") }
+            }
+        } else if message.name == "digest" {
             // Custom origins don't reliably expose SubtleCrypto. Hash only the
             // synthetic test note in this process, without logging its content.
             let body = Data(text.utf8)
@@ -110,8 +128,15 @@ final class Delegate: UIResponder, UIApplicationDelegate {
         win.rootViewController = root
         window = win
         win.makeKeyAndVisible()
-        fixture.open(view)
         return true
+    }
+
+    private var launched = false
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        guard !launched, let view = window?.rootViewController?.view as? WKWebView else { return }
+        launched = true
+        view.becomeFirstResponder()
+        fixture.open(view)
     }
 }
 UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Delegate.self))
