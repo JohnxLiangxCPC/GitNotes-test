@@ -27178,7 +27178,91 @@ function y4({ workspaceId: e, text: t, disabled: n = !1, onCopying: r, unsavedDr
 		})
 	] });
 }
-function b4({ current: e, draft: t, disabled: n }) {
+function b4(e) {
+	l4.get(e.id) === e && e.state === "failed" && g4(e.id, !0);
+}
+function x4({ draft: e }) {
+	let t = (0, s.useSyncExternalStore)(d4, () => l4.get(e.id) === e || e.state === "saved" ? e.state : "superseded"), n = {
+		pending: "等待寫入",
+		writing: "正在寫入",
+		slow: "仍在寫入",
+		failed: "寫入失敗",
+		saved: "已保存至救援草稿",
+		superseded: "已有更新的編輯內容"
+	}[t], [r, i] = (0, s.useState)(!1);
+	return /* @__PURE__ */ (0, $.jsxs)("details", {
+		className: "recent",
+		onToggle: (e) => i(e.currentTarget.open),
+		children: [
+			/* @__PURE__ */ (0, $.jsxs)("summary", { children: [
+				e.path,
+				" · ",
+				new Date(e.timestamp).toLocaleString(),
+				" ·",
+				" ",
+				/* @__PURE__ */ (0, $.jsx)("span", {
+					role: "status",
+					children: n
+				})
+			] }),
+			r && /* @__PURE__ */ (0, $.jsx)(v4, {
+				label: "未存合併草稿原文 " + e.path,
+				text: e.text
+			}),
+			t === "failed" && /* @__PURE__ */ (0, $.jsx)("button", {
+				type: "button",
+				onClick: () => b4(e),
+				children: "重試這份草稿"
+			}),
+			/* @__PURE__ */ (0, $.jsx)(y4, {
+				text: e.text,
+				unsavedDraft: !0
+			})
+		]
+	});
+}
+function S4() {
+	let e = (0, s.useSyncExternalStore)(d4, () => f4), t = (0, s.useRef)(null), [n, r] = (0, s.useState)();
+	if (!e.length && !n) return null;
+	let i = e.filter((e) => e.state === "failed"), a = e.length - i.length;
+	return /* @__PURE__ */ (0, $.jsxs)($.Fragment, { children: [e.length > 0 && /* @__PURE__ */ (0, $.jsxs)("aside", {
+		className: "external-change merge-alert",
+		role: "alert",
+		children: [
+			a > 0 && /* @__PURE__ */ (0, $.jsxs)("span", { children: [a, " 份合併草稿仍在寫入，可先另存副本。"] }),
+			i.length > 0 && /* @__PURE__ */ (0, $.jsxs)("span", { children: [i.length, " 份合併草稿未寫入救援資料庫，請重試或另存。"] }),
+			/* @__PURE__ */ (0, $.jsx)("button", {
+				type: "button",
+				onClick: () => {
+					r(e), t.current?.showModal();
+				},
+				children: "查看未存草稿"
+			}),
+			i.length > 0 && /* @__PURE__ */ (0, $.jsx)("button", {
+				type: "button",
+				onClick: () => {
+					for (let e of i) b4(e);
+				},
+				children: "重試合併草稿"
+			})
+		]
+	}), /* @__PURE__ */ (0, $.jsxs)("dialog", {
+		className: "recovery",
+		ref: t,
+		"aria-label": "未存合併草稿",
+		onClose: () => r(void 0),
+		children: [
+			/* @__PURE__ */ (0, $.jsxs)("header", { children: [/* @__PURE__ */ (0, $.jsx)("strong", { children: "未存合併草稿" }), /* @__PURE__ */ (0, $.jsx)("button", {
+				type: "button",
+				onClick: () => t.current?.close(),
+				children: "關閉預覽"
+			})] }),
+			/* @__PURE__ */ (0, $.jsx)("p", { children: "這裡保留開啟預覽時的草稿。請先確認內容，再選擇新檔名另存。另存不會套用合併或變更原筆記。" }),
+			n?.map((e) => /* @__PURE__ */ (0, $.jsx)(x4, { draft: e }, e.id))
+		]
+	})] });
+}
+function C4({ current: e, draft: t, disabled: n }) {
 	let [r, i] = (0, s.useState)(!1), [a, o] = (0, s.useState)();
 	async function c() {
 		i(!0), o(void 0);
@@ -27223,7 +27307,7 @@ function b4({ current: e, draft: t, disabled: n }) {
 		}))
 	] });
 }
-function x4({ scope: e, format: t, activeId: n, current: r, disabled: i, onCancel: a, apply: o }) {
+function w4({ scope: e, format: t, activeId: n, current: r, disabled: i, onCancel: a, apply: o }) {
 	let c = (0, s.useRef)(null), l = (0, s.useRef)(0);
 	function u() {
 		l.current++, y(!1), c.current?.close(), a();
@@ -27232,53 +27316,73 @@ function x4({ scope: e, format: t, activeId: n, current: r, disabled: i, onCance
 	function g(t) {
 		return !!e && t.mergeScope === e && t.id !== n && t.text !== r && l4.get(t.id) === t && (t.state === "slow" || t.state === "failed");
 	}
-	let _ = h.filter(g), [v, y] = (0, s.useState)(!1), [b, x] = (0, s.useState)("");
-	async function S() {
-		if (!p || v || i) return;
+	let _ = h.filter(g), [v, y] = (0, s.useState)(!1), [b, x] = (0, s.useState)(""), S = v || !!b;
+	function C() {
+		l.current++, x("");
+	}
+	let [w, T] = (0, s.useState)("");
+	async function ee() {
+		if (!p || S || i) return;
 		let t = ++l.current;
 		y(!0);
 		let n = !1;
 		try {
 			n = p.memory ? g(p.memory) && p.memory.text === p.text : await b2(p.draft, e) === p.text;
 		} catch {}
-		t === l.current && c.current?.open && (n ? (c.current.close(), y(!1), o(p.text)) : (x("無法核對合併草稿，已保留目前文字。請重新尋找相符的合併草稿並預覽。"), f(void 0), u(), m(void 0)));
+		t === l.current && c.current?.open && (n ? (c.current.close(), y(!1), o(p.text)) : (T("無法核對合併草稿，已保留目前文字。請重新尋找相符的合併草稿並預覽。"), f(void 0), u(), m(void 0)));
 	}
-	async function C(r) {
-		y(!0), x(""), m(void 0);
+	async function E(r) {
+		if (i || S) return;
+		let a = ++l.current;
+		x(r ? "正在讀取合併草稿…" : "正在尋找合併草稿…"), T(""), m(void 0);
 		try {
 			if (r) {
 				let n = "memory" in r ? r.memory : void 0;
 				if (n && !g(n)) throw Error("未存合併草稿已變更，請重新預覽。");
-				let i = "stored" in r ? r.stored : r.memory, a = n ? n.text : await b2(i, e), { bom: o, separator: s, doc: c } = Ay(a);
-				if (!o && t.bom || c.includes("\n") && s !== t.separator) throw Error("草稿格式與合併檔案不符，請從救援草稿開啟。");
+				let i = "stored" in r ? r.stored : r.memory, o = n ? n.text : await b2(i, e);
+				if (a !== l.current) return;
+				let { bom: s, separator: c, doc: u } = Ay(o);
+				if (!s && t.bom || u.includes("\n") && c !== t.separator) throw Error("草稿格式與合併檔案不符，請從救援草稿開啟。");
 				m({
 					draft: i,
-					text: a,
+					text: o,
 					memory: n
 				});
-			} else f((await m2()).filter((t) => !!e && t.mergeScope === e && t.id !== n && !t.kind));
+			} else {
+				let t = await m2();
+				if (a !== l.current) return;
+				f(t.filter((t) => !!e && t.mergeScope === e && t.id !== n && !t.kind));
+			}
 		} catch (e) {
-			x(String(e));
+			a === l.current && T(String(e));
 		} finally {
-			y(!1);
+			a === l.current && x("");
 		}
 	}
 	return /* @__PURE__ */ (0, $.jsxs)("section", { children: [
 		_.map((e) => /* @__PURE__ */ (0, $.jsxs)("button", {
 			type: "button",
-			disabled: i || v,
-			onClick: () => C({ memory: e }),
+			disabled: i || S,
+			onClick: () => E({ memory: e }),
 			children: ["預覽未存合併草稿 · ", new Date(e.timestamp).toLocaleString()]
 		}, e.id)),
 		/* @__PURE__ */ (0, $.jsx)("button", {
 			type: "button",
-			disabled: i || v,
-			onClick: () => C(),
+			disabled: i || S,
+			onClick: () => E(),
 			children: "尋找相符的合併草稿"
 		}),
-		b && /* @__PURE__ */ (0, $.jsx)("p", {
-			role: "alert",
+		b && /* @__PURE__ */ (0, $.jsxs)($.Fragment, { children: [/* @__PURE__ */ (0, $.jsx)("span", {
+			role: "status",
 			children: b
+		}), /* @__PURE__ */ (0, $.jsx)("button", {
+			type: "button",
+			onClick: C,
+			children: "停止等待合併草稿"
+		})] }),
+		w && /* @__PURE__ */ (0, $.jsx)("p", {
+			role: "alert",
+			children: w
 		}),
 		d?.length === 0 && !_.length && /* @__PURE__ */ (0, $.jsx)("p", {
 			role: "status",
@@ -27286,8 +27390,8 @@ function x4({ scope: e, format: t, activeId: n, current: r, disabled: i, onCance
 		}),
 		d?.map((e) => /* @__PURE__ */ (0, $.jsxs)("button", {
 			type: "button",
-			disabled: i || v,
-			onClick: () => C({ stored: e }),
+			disabled: i || S,
+			onClick: () => E({ stored: e }),
 			children: ["預覽草稿 · ", new Date(e.timestamp).toLocaleString()]
 		}, e.id)),
 		p && /* @__PURE__ */ (0, $.jsxs)($.Fragment, { children: [
@@ -27309,14 +27413,14 @@ function x4({ scope: e, format: t, activeId: n, current: r, disabled: i, onCance
 				label: "合併草稿原文 " + p.draft.name,
 				text: p.text
 			}, p.draft.id),
-			/* @__PURE__ */ (0, $.jsx)(b4, {
+			/* @__PURE__ */ (0, $.jsx)(C4, {
 				current: r,
 				draft: p.text,
-				disabled: i || v
+				disabled: i || S
 			}, "comparison-" + p.draft.id),
 			/* @__PURE__ */ (0, $.jsx)("button", {
 				type: "button",
-				disabled: i || v,
+				disabled: i || S,
 				onClick: () => c.current?.showModal(),
 				children: "載入至合併編輯器"
 			}),
@@ -27342,8 +27446,8 @@ function x4({ scope: e, format: t, activeId: n, current: r, disabled: i, onCance
 					}), /* @__PURE__ */ (0, $.jsx)("button", {
 						type: "button",
 						className: "primary",
-						disabled: i || v,
-						onClick: S,
+						disabled: i || S,
+						onClick: ee,
 						children: "確認載入草稿"
 					})] })
 				]
@@ -27352,10 +27456,10 @@ function x4({ scope: e, format: t, activeId: n, current: r, disabled: i, onCance
 	] });
 }
 // src/Conflicts.tsx
-function S4(e, t) {
+function T4(e, t) {
 	return t?.bom === "" && e.startsWith("﻿");
 }
-function C4({ onCopying: e, workspaceId: t, scope: n, format: r, name: i, displayName: a, disabled: o, text: c, error: l, change: u }) {
+function E4({ onCopying: e, workspaceId: t, scope: n, format: r, name: i, displayName: a, disabled: o, text: c, error: l, change: u }) {
 	let [d, f] = (0, s.useState)(Ny), [p, m] = (0, s.useState)(!1), [h, g] = (0, s.useState)(!1), _ = _4(d), v = (0, s.useRef)(null), y = (0, s.useRef)(!1);
 	function b() {
 		v.current?.focus({ preventScroll: !0 }), v.current?.scrollIntoView({ block: "center" });
@@ -27423,7 +27527,7 @@ function C4({ onCopying: e, workspaceId: t, scope: n, format: r, name: i, displa
 			onClick: ee,
 			children: "選取問題字元"
 		}),
-		S === null && S4(c, r) && /* @__PURE__ */ (0, $.jsx)("button", {
+		S === null && T4(c, r) && /* @__PURE__ */ (0, $.jsx)("button", {
 			type: "button",
 			disabled: o,
 			onClick: () => E(c.slice(1).replaceAll(r.separator, "\n")),
@@ -27437,7 +27541,7 @@ function C4({ onCopying: e, workspaceId: t, scope: n, format: r, name: i, displa
 			text: c,
 			disabled: o || S !== null || !!l && !!Y2(c)
 		}),
-		/* @__PURE__ */ (0, $.jsx)(x4, {
+		/* @__PURE__ */ (0, $.jsx)(w4, {
 			format: r,
 			scope: n,
 			activeId: d,
@@ -27457,12 +27561,12 @@ function C4({ onCopying: e, workspaceId: t, scope: n, format: r, name: i, displa
 	] });
 }
 // tests/android-merge.tsx
-function w4(e, t, n) {
+function D4(e, t, n) {
 	let r = Ay(n), i = n;
 	function a() {
 		m4();
 		let [e, a] = (0, s.useState)(n);
-		return /* @__PURE__ */ (0, $.jsx)(C4, {
+		return /* @__PURE__ */ (0, $.jsx)(E4, {
 			workspaceId: 1,
 			scope: t,
 			format: r,
@@ -27478,9 +27582,9 @@ function w4(e, t, n) {
 		});
 	}
 	let o = (0, B2.createRoot)(e);
-	return o.render(/* @__PURE__ */ (0, $.jsx)(a, {})), {
+	return o.render(/* @__PURE__ */ (0, $.jsxs)($.Fragment, { children: [/* @__PURE__ */ (0, $.jsx)(S4, {}), /* @__PURE__ */ (0, $.jsx)(a, {})] })), {
 		text: () => i,
 		unmount: () => o.unmount()
 	};
 }
-export { y2 as checksumMismatch, Oy as createEditor, m2 as listDrafts, w4 as mountMerge, Ay as parseText, b2 as readDraft, T2 as removeDraft, P2 as trackDraft };
+export { y2 as checksumMismatch, Oy as createEditor, m2 as listDrafts, D4 as mountMerge, Ay as parseText, b2 as readDraft, T2 as removeDraft, P2 as trackDraft };

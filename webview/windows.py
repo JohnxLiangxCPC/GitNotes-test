@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-from run import PLAN, ROOT, require, verify
+from run import ROOT, require, scenarios, verify
 
 
 def prepare(folder, source):
@@ -25,7 +25,7 @@ def prepare(folder, source):
         print(path.name, sha256(path.read_bytes()).hexdigest(), flush=True)
 
 
-def run(source):
+def run(source, merge_stall=False):
     with TemporaryDirectory() as temp:
         folder = Path(temp)
         prepare(folder, source)
@@ -38,7 +38,7 @@ def run(source):
         binary = folder / "bin/Probe.exe"
         pids = set()
         versions = set()
-        for number, (mode, events) in enumerate(PLAN, 1):
+        for number, (mode, events) in enumerate(scenarios(merge_stall), 1):
             report = folder / f"events-{number}.json"
             expected = ["windows", *events]
             with subprocess.Popen([binary, folder, mode, report]) as process:
@@ -80,4 +80,6 @@ def run(source):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("assets", type=Path)
-    run(parser.parse_args().assets.resolve())
+    parser.add_argument("--merge-stall", action="store_true", help="Interrupt the second merge save and block reads")
+    args = parser.parse_args()
+    run(args.assets.resolve(), args.merge_stall)

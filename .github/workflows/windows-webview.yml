@@ -29,4 +29,4 @@ jobs:
             if ($process.ExitCode -ne 0) { throw "WebView2 setup exit $($process.ExitCode)" }
           }
       - name: Exercise the bundled editor in WebView2
-        run: python webview/windows.py android/editor
+        run: python webview/windows.py android/editor --merge-stall

@@ -34,6 +34,17 @@ PLAN = [
 ]
 
 
+# Keep normal saving as a separate control. The last two launches should
+# find the exact same revision whether it was saved directly or retried.
+STALL = EDIT + ["body-queued", "quota-denied", "rollback-verified", "stopped-list",
+                "retained-list", "stopped-body", "retained-body", "memory-loaded", "saved-2"]
+
+
+def scenarios(merge_stall):
+    return [("merge-stall", STALL) if merge_stall and mode == "merge" else (mode, events)
+            for mode, events in PLAN]
+
+
 def require(ok, reason):
     if not ok:
         raise RuntimeError(reason)
@@ -47,13 +58,29 @@ def assets(source, dest):
     for name in ("index.html", "editor.js", "licenses.md"):
         shutil.copyfile(source / name, dest / name)
     shutil.copyfile(ROOT / "driver.js", dest / "driver.js")
-    # Only adapt the receipt in the scenario script. Keep the app module intact.
+    # Adapt only the scenario script. Keep the app module intact.
     js = (source / "probe.js").read_text()
     start = js.index("async function receipt(source) {")
     end = js.index("\n}", start)
     require("crypto.subtle.digest" in js[start:end] and "report(" in js[start:end], "Unknown receipt")
     js = js[:start] + """async function receipt(source) {
   window.webkit.messageHandlers.digest.postMessage(source);""" + js[end:]
+    # A web page alone cannot reliably request initial input focus on iOS.
+    # The host focuses the mounted field, then the original checks still run.
+    marker = '  view.focus();\n  for (let i = 0;'
+    require(js.count(marker) == 1, "Unknown focus step")
+    js = js.replace(marker, '  requestFocus();\n' + marker)
+    js = js.replace('  input.focus();', '  requestFocus();\n  await until(() => document.activeElement === input);\n  input.focus();')
+    fallback = 'run().catch(() => report("failed-probe"));'
+    require(js.count(fallback) == 1, "Unknown error callback")
+    js = js.replace(fallback, """function requestFocus() {
+  window.webkit.messageHandlers.focusEditor.postMessage("focus");
+}
+run().catch((error) => {
+  const kind = String(error?.name || "error").toLowerCase().replace(/[^a-z]/g, "").slice(0, 32);
+  const line = Number.isInteger(error?.line) ? error.line : 0;
+  report("failed-probe-" + kind + "-" + line + (document.hasFocus() ? "-active" : "-inactive"));
+});""")
     (dest / "probe.js").write_text(js)
     for name in ("editor.js", "probe.js", "driver.js"):
         print(name, sha256((dest / name).read_bytes()).hexdigest(), flush=True)
@@ -108,6 +135,7 @@ def installed(device, identifier, app):
     require(re.fullmatch("[a-fA-F0-9-]{36}", udid), "Missing new simulator ID")
     try:
         sim("bootstatus", udid, "-b", timeout=900)
+        print("Simulator ready", device, flush=True)
         sim("install", udid, str(app), timeout=180)
         data = Path(sim("get_app_container", udid, identifier, "data"))
         require(data.is_absolute() and data.is_dir(), "Missing installed app data")
@@ -144,13 +172,13 @@ def verify(data, pid, mode, expected):
     return events == expected
 
 
-def run(device, source):
+def run(device, source, merge_stall=False):
     identifier = "dev.gitnotes.test.wkview.a" + token_hex(8)
     with TemporaryDirectory() as tmp:
         app, binary = build(Path(tmp), source.resolve(), device, identifier)
         with installed(device, identifier, app) as (udid, directory):
             pids = set()
-            for number, (mode, events) in enumerate(PLAN, 1):
+            for number, (mode, events) in enumerate(scenarios(merge_stall), 1):
                 nonce = token_hex(12)
                 path = directory / ("events-" + nonce + ".json")
                 require(not path.exists(), "Stale result")
@@ -177,5 +205,6 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("device", choices=("macos", "iphone", "ipad"))
     parser.add_argument("assets", type=Path, help="Directory containing the editor fixture and scenario")
+    parser.add_argument("--merge-stall", action="store_true", help="Interrupt the second merge save and block reads")
     args = parser.parse_args()
-    run(args.device, args.assets)
+    run(args.device, args.assets, args.merge_stall)
