@@ -31,8 +31,14 @@ cleanup() {
     tail -30 "$RUNNER_TEMP/emulator.log"
   fi
   timeout 10 "${device[@]}" emu kill || true
-  kill "$pid" 2>/dev/null || true
+  # Some emulator versions acknowledge "emu kill" but never exit.
+  # Give this job's child time to stop before reaping it. Keep the test status.
+  if ! timeout 20 tail --pid="$pid" -f /dev/null; then
+    echo "Emulator still running after shutdown, stopping this test instance"
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
   wait "$pid" || true
+  return "$status"
 }
 trap cleanup EXIT
 until [[ "$("${device[@]}" get-state 2>/dev/null)" = device ]]; do
