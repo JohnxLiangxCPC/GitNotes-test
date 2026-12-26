@@ -55,7 +55,8 @@ def wait_for(adb, pid, expected):
         if expected in events:
             return events
         if time.monotonic() >= deadline or any(s.startswith("recovered-") for s in events):
-            raise RuntimeError(f"Missing {expected}, received {events}")
+            stages = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
+            raise RuntimeError(f"Missing {expected}, received {events}, page stages {stages}")
         time.sleep(0.3)
 
 

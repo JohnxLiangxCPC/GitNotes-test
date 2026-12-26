@@ -17,6 +17,7 @@ public final class EditorActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Log.i("EditorProgress", "activity");
         WebView web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -25,9 +26,11 @@ public final class EditorActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                String url = req.getUrl().toString();
+                // Fragments select the test phase, not an asset path.
+                String url = req.getUrl().buildUpon().fragment(null).build().toString();
                 if (url.equals(ORIGIN + "index.html") || url.equals(ORIGIN + "probe.js")
                         || url.equals(ORIGIN + "editor.js")) {
+                    Log.i("EditorProgress", url.substring(ORIGIN.length()));
                     String mime = url.endsWith(".js") ? "text/javascript" : "text/html";
                     try {
                         return new WebResourceResponse(mime, "utf-8",
@@ -36,7 +39,21 @@ public final class EditorActivity extends Activity {
                         Log.i("EditorFixture", "failed-asset");
                     }
                 }
+                if (req.isForMainFrame()) Log.i("EditorFixture", "failed-main-url");
                 return new WebResourceResponse("text/plain", "utf-8", null);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                Log.i("EditorProgress", "finished");
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req,
+                                        android.webkit.WebResourceError error) {
+                if (req.isForMainFrame()) {
+                    Log.i("EditorFixture", "failed-load-" + error.getErrorCode());
+                }
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
