@@ -1,6 +1,7 @@
 """Check AOSP WebView and optional Git Notes draft recovery on an x86_64 emulator."""
 
 import argparse
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -76,7 +77,9 @@ def probe(adb, timeout, *, recovery=False):
             pass
 
         def do_GET(self):
+            # Do not serve the seeding page to a restored tab.
             if (self.path not in pages or
+                    (restarting.is_set() and self.path == page) or
                     (self.path == page + "/read" and not restarting.is_set())):
                 self.send_error(404)
                 return
@@ -95,7 +98,8 @@ def probe(adb, timeout, *, recovery=False):
 
         def do_POST(self):
             done = None
-            if not served.is_set():
+            if not served.is_set() or (restarting.is_set() and
+                                       self.path in {page + "/stored", callback}):
                 self.send_error(404)
                 return
             if self.path == callback:
@@ -140,6 +144,17 @@ def probe(adb, timeout, *, recovery=False):
                     adb("shell", "am", "force-stop", SHELL)
                     require_stopped()
                     restarting.set()
+                    # Verify the previous URL is retired before restarting Android's browser.
+                    client = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                    try:
+                        client.request("GET", page)
+                        reply = client.getresponse()
+                        reply.read()
+                        if reply.status != 404:
+                            raise RuntimeError("Seed URL still available after force-stop")
+                        print("Seed page returned 404 after force-stop", flush=True)
+                    finally:
+                        client.close()
                     launch(page + "/read")
                     second_done.wait(timeout)
             finally:
