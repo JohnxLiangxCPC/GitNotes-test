@@ -220,10 +220,15 @@ async function resumeMerge() {
   await until(modal);
   if (editor.text() !== initial) throw Error();
   await click("確認載入草稿");
-  await until(() => !modal() && editor.text() === expected);
-  const input = container.querySelector("textarea");
-  if (document.activeElement !== input || input.value !== parseText(expected).doc ||
-      await readDraft(original, scope) !== expected) throw Error();
+  // The parent callback precedes React's commit of the textarea value.
+  // A closed dialog alone cannot confirm that the user sees the loaded text.
+  const body = parseText(expected).doc;
+  await until(() => {
+    const input = container.querySelector("textarea");
+    return !modal() && editor.text() === expected && input?.value === body &&
+      document.activeElement === input;
+  });
+  if (await readDraft(original, scope) !== expected) throw Error();
   report("loaded-and-retained");
   await receipt(editor.text());
 }
