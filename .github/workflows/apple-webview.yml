@@ -1,7 +1,7 @@
 name: Apple editor recovery
 on:
   push:
-    branches: [apple-webview, macos-webview]
+    branches: [ipad-webview]
     paths:
       - 'android/editor/**'
       - 'apple/**'
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(github.ref_name == 'macos-webview' && '["macos"]' || '["macos","iphone","ipad"]') }}
+        device: [ipad]
     steps:
       - uses: actions/checkout@v6
         with:
