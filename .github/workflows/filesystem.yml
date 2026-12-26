@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [macos-15, windows-2022]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: rustc -vV
@@ -27,3 +27,6 @@ jobs:
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
           cargo test --locked --lib --no-run --target aarch64-apple-ios
           cargo test --locked --lib --no-run --target aarch64-apple-ios-sim
+      - name: Run filesystem checks on iPhone and iPad simulators
+        if: runner.os == 'macOS'
+        run: bash run-simulators.sh
