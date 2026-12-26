@@ -96,9 +96,6 @@ def run(source, merge_stall=False, ime=False):
                     data = None
                     while monotonic() < deadline:
                         require(process.poll() is None, "Unexpected WebView2 app exit")
-                        trace = Path(str(report) + ".trace")
-                        if trace.exists():
-                            print("Host close", trace.read_text(), flush=True)
                         if report.exists():
                             data = json.loads(report.read_bytes())
                             if data.get("browserPid") and browser is None:
