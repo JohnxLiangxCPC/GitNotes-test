@@ -10,7 +10,8 @@ from zipfile import ZipFile
 
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
-SCENARIOS = ("background", "quota-close", "quota-retry", "merge", "merge-stall", "ime")
+IME_FINISH = {"ime": "saved-2", "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
+SCENARIOS = ("background", "quota-close", "quota-retry", "merge", "merge-stall", *IME_FINISH)
 
 
 def receipt(data):
@@ -45,11 +46,11 @@ def verify_install(adb, digest):
     require(adb("shell", "sha256sum", path).split() == [digest, path], "installed APK digest")
 
 
-def launch(adb, recover, *, quota=False, merge=False, stall=False, ime=False):
+def launch(adb, recover, *, quota=False, merge=False, stall=False, ime="none"):
     status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity",
                  "--ez", "recover", str(recover).lower(), "--ez", "quota", str(quota).lower(),
                  "--ez", "merge", str(merge).lower(), "--ez", "stall", str(stall).lower(),
-                 "--ez", "ime", str(ime).lower())
+                 "--es", "ime", ime)
     require("Status: ok" in status.splitlines(), "activity launch")
     pid = adb("shell", "pidof", PACKAGE)
     require(re.fullmatch("[1-9][0-9]*", pid), "single activity process")
@@ -100,8 +101,13 @@ def wait_for(adb, pid, expected):
 
 def verify_events(events, scenario="background"):
     expected = ["ready", "edited-1", "saved-1", "edited-2"]
-    if scenario == "ime":
-        expected = ["ready", "saved-1", "held-phonetic", "held-candidate", "saved-2"]
+    if scenario in IME_FINISH:
+        expected = ["ready"]
+        if scenario != "ime":
+            expected.append("selected")
+        expected.extend(["saved-1", "held-phonetic", "held-candidate"])
+        if scenario != "ime-stop":
+            expected.append(IME_FINISH[scenario])
     elif scenario == "background":
         expected.extend(["pending-2", "saved-2"])
     elif scenario == "merge-stall":
@@ -121,7 +127,7 @@ def recovery_events(scenario):
         return [receipt(EXPECTED.removesuffix(b"b") + "妳📝".encode())]
     if scenario in ("merge", "merge-stall"):
         return ["scope-rejected", "previewed", "cancelled", "loaded-and-retained", RECEIPT]
-    return [PREVIOUS if scenario == "quota-close" else RECEIPT]
+    return [PREVIOUS if scenario in ("quota-close", "ime-stop", "ime-cancel") else RECEIPT]
 
 
 def exercise(adb, apk, scenario="background"):
@@ -143,14 +149,14 @@ def exercise(adb, apk, scenario="background"):
         quota = scenario.startswith("quota-")
         merge = scenario in ("merge", "merge-stall")
         pid = launch(adb, False, quota=quota, merge=merge, stall=scenario == "merge-stall",
-                     ime=scenario == "ime")
+                     ime=scenario if scenario in IME_FINISH else "none")
         wait_for(adb, pid, "ready")
         await_focus(adb, pid)
         adb("shell", "input", "keyevent", "KEYCODE_A")
         wait_for(adb, pid, "saved-1")
         await_focus(adb, pid)
-        if scenario == "ime":
-            events = wait_for(adb, pid, "saved-2")
+        if scenario in IME_FINISH:
+            events = wait_for(adb, pid, IME_FINISH[scenario])
         elif merge:
             adb("shell", "input", "keyevent", "KEYCODE_B")
             events = wait_for(adb, pid, "saved-2")

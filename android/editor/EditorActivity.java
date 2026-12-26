@@ -22,12 +22,15 @@ public final class EditorActivity extends Activity {
     // supplied to Android. No keyboard installation or system IME changes.
     private InputConnection connection;
 
-    private void compose(WebView view, String mark) {
+    private void compose(WebView view, String mark, String mode) {
         String text;
         switch (mark) {
             case "fixture:saved-1": text = "ni"; break;
             case "fixture:held-phonetic": text = "你"; break;
-            case "fixture:held-candidate": text = "妳📝"; break;
+            case "fixture:held-candidate":
+                if ("ime-stop".equals(mode)) return;
+                text = "ime-cancel".equals(mode) ? "" : "妳📝";
+                break;
             default: return;
         }
         InputConnection target = connection;
@@ -38,7 +41,7 @@ public final class EditorActivity extends Activity {
         Handler handler = target.getHandler();
         if (handler == null) handler = view.getHandler();
         if (!handler.post(() -> {
-            boolean ok = mark.equals("fixture:held-candidate")
+            boolean ok = mark.equals("fixture:held-candidate") && "ime".equals(mode)
                     ? target.commitText(text, 1) : target.setComposingText(text, 1);
             if (!ok) Log.i("EditorFixture", "failed-input-operation");
         })) Log.i("EditorFixture", "failed-input-handler");
@@ -62,7 +65,8 @@ public final class EditorActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Log.i("EditorProgress", "activity");
-        boolean ime = getIntent().getBooleanExtra("ime", false);
+        String scenario = getIntent().getStringExtra("ime");
+        boolean ime = "ime".equals(scenario) || "ime-cancel".equals(scenario) || "ime-stop".equals(scenario);
         WebView web = new WebView(this) {
             @Override
             public InputConnection onCreateInputConnection(EditorInfo info) {
@@ -114,7 +118,7 @@ public final class EditorActivity extends Activity {
                 String value = msg.message();
                 if (value.matches("fixture:[a-z0-9-]{1,128}")) {
                     Log.i("EditorFixture", value.substring(8));
-                    if (ime) compose(web, value);
+                    if (ime) compose(web, value, scenario);
                 } else if (value.matches("input:[a-z]+")) {
                     Log.i("EditorProgress", value);
                 } else if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
@@ -128,7 +132,7 @@ public final class EditorActivity extends Activity {
         boolean recover = getIntent().getBooleanExtra("recover", false);
         String mode = getIntent().getBooleanExtra("stall", false) && !recover ? "merge-stall"
                 : getIntent().getBooleanExtra("merge", false) ? (recover ? "resume" : "merge")
-                : recover ? "recover" : ime ? "ime"
+                : recover ? "recover" : ime ? scenario
                 : getIntent().getBooleanExtra("quota", false) ? "quota" : "edit";
         web.loadUrl(ORIGIN + "index.html#" + mode);
     }
