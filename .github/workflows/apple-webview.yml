@@ -24,4 +24,4 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
-          python3 apple/run.py ${{ matrix.device }} android/editor
+          python3 apple/run.py ${{ matrix.device }} android/editor --merge-stall
