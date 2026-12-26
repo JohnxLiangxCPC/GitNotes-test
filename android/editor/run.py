@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
-SCENARIOS = ("background", "quota-close", "quota-retry", "merge")
+SCENARIOS = ("background", "quota-close", "quota-retry", "merge", "merge-stall")
 
 
 def receipt(data):
@@ -45,10 +45,10 @@ def verify_install(adb, digest):
     require(adb("shell", "sha256sum", path).split() == [digest, path], "installed APK digest")
 
 
-def launch(adb, recover, *, quota=False, merge=False):
+def launch(adb, recover, *, quota=False, merge=False, stall=False):
     status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity",
                  "--ez", "recover", str(recover).lower(), "--ez", "quota", str(quota).lower(),
-                 "--ez", "merge", str(merge).lower())
+                 "--ez", "merge", str(merge).lower(), "--ez", "stall", str(stall).lower())
     require("Status: ok" in status.splitlines(), "activity launch")
     pid = adb("shell", "pidof", PACKAGE)
     require(re.fullmatch("[1-9][0-9]*", pid), "single activity process")
@@ -101,6 +101,9 @@ def verify_events(events, scenario="background"):
     expected = ["ready", "edited-1", "saved-1", "edited-2"]
     if scenario == "background":
         expected.extend(["pending-2", "saved-2"])
+    elif scenario == "merge-stall":
+        expected.extend(["body-queued", "quota-denied", "rollback-verified", "stopped-list",
+                         "retained-list", "stopped-body", "retained-body", "memory-loaded", "saved-2"])
     elif scenario == "merge":
         expected.append("saved-2")
     else:
@@ -111,7 +114,7 @@ def verify_events(events, scenario="background"):
 
 
 def recovery_events(scenario):
-    if scenario == "merge":
+    if scenario in ("merge", "merge-stall"):
         return ["scope-rejected", "previewed", "cancelled", "loaded-and-retained", RECEIPT]
     return [PREVIOUS if scenario == "quota-close" else RECEIPT]
 
@@ -133,8 +136,8 @@ def exercise(adb, apk, scenario="background"):
     verify_install(adb, digest)
     try:
         quota = scenario.startswith("quota-")
-        merge = scenario == "merge"
-        pid = launch(adb, False, quota=quota, merge=merge)
+        merge = scenario in ("merge", "merge-stall")
+        pid = launch(adb, False, quota=quota, merge=merge, stall=scenario == "merge-stall")
         wait_for(adb, pid, "ready")
         await_focus(adb, pid)
         adb("shell", "input", "keyevent", "KEYCODE_A")
