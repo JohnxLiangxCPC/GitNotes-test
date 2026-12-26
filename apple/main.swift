@@ -116,16 +116,20 @@ final class Delegate: UIResponder, UIApplicationDelegate {
 }
 UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Delegate.self))
 #else
-let app = NSApplication.shared
-app.setActivationPolicy(.regular)
-let fixture = Fixture()
-let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 640),
-                      styleMask: [.titled, .closable], backing: .buffered, defer: false)
-let view = fixture.makeView()
-window.contentView = view
-window.makeKeyAndOrderFront(nil)
-window.makeFirstResponder(view)
-app.activate(ignoringOtherApps: true)
-fixture.open(view)
-app.run()
+// The AppKit entry point runs on the main thread. Swift 5 mode does not
+// infer main-actor isolation for top-level declarations.
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let fixture = Fixture()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 640),
+                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    let view = fixture.makeView()
+    window.contentView = view
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(view)
+    app.activate(ignoringOtherApps: true)
+    fixture.open(view)
+    app.run()
+}
 #endif
