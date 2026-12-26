@@ -7,7 +7,15 @@ export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/c
 image="system-images;android-$api;default;x86_64"
 sdkmanager --install "$image" "emulator" </dev/null
 grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-$api/default/x86_64/source.properties"
-avdmanager create avd -n webview -k "$image" --device pixel_5 <<<no
+export ANDROID_USER_HOME="$RUNNER_TEMP/webview-user"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+avdmanager create avd -n webview -k "$image" -p "$ANDROID_AVD_HOME/webview.avd" --device pixel_5 <<<no
+test -s "$ANDROID_AVD_HOME/webview.avd/config.ini"
+if [[ ! -s "$ANDROID_AVD_HOME/webview.ini" ]]; then
+  printf 'avd.ini.encoding=UTF-8\npath=%s/webview.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$api" > "$ANDROID_AVD_HOME/webview.ini"
+fi
+emulator -list-avds | grep -x webview
 if [[ ! -w /dev/kvm ]]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
@@ -26,7 +34,11 @@ cleanup() {
   wait "$pid" || true
 }
 trap cleanup EXIT
-timeout 180 "${device[@]}" wait-for-device
+until [[ "$("${device[@]}" get-state 2>/dev/null)" = device ]]; do
+  kill -0 "$pid"
+  (( SECONDS < 300 ))
+  sleep 2
+done
 until [[ "$("${device[@]}" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]]; do
   kill -0 "$pid"
   (( SECONDS < 600 ))
