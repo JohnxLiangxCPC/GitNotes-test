@@ -22,7 +22,7 @@ if [[ ! -w /dev/kvm ]]; then
 fi
 emulator -accel-check
 emulator -avd webview -no-window -no-audio -no-metrics -no-snapshot -gpu swiftshader_indirect \
-    -no-boot-anim -accel on -port 5580 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+    -no-boot-anim -memory 3072 -cores 2 -skin 720x1280 -accel on -port 5580 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 device=(adb -s emulator-5580)
 cleanup() {

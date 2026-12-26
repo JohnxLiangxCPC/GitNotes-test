@@ -60,6 +60,7 @@ def await_focus(adb, pid):
     activity = re.escape(PACKAGE)
     window = rf"Window\{{[0-9a-fA-F]+ u0 {activity}/(?:{activity})?\.EditorActivity\}}"
     previous = None
+    waited = set()
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         state = adb("shell", "dumpsys", "window", "displays")
@@ -67,6 +68,12 @@ def await_focus(adb, pid):
         if os.environ.get("EDITOR_CI_FOCUS") and focus != previous:
             print("AVD focus", focus, flush=True)
             previous = focus
+        if os.environ.get("EDITOR_CI_FOCUS") and tuple(focus) not in waited:
+            from avd import wait_for_system
+            if wait_for_system(adb, focus):
+                waited.add(tuple(focus))
+                time.sleep(1)
+                continue
         if len(focus) == 1 and re.fullmatch(window, focus[0].strip()):
             require(adb("shell", "pidof", PACKAGE) == pid, "focused process")
             return
