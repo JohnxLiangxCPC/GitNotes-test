@@ -86,3 +86,26 @@ fn replaced_workspace_does_not_inherit_identity() {
     assert_ne!(directory::identity(&root).unwrap(), before);
     assert_eq!(fs::read(moved.join("note.md")).unwrap(), b"saved");
 }
+
+// The harness opens only standalone notes. A workspace or Git write must
+// fail the test instead of silently bypassing a production lock.
+#[allow(dead_code)]
+mod document;
+#[allow(dead_code)]
+mod pending_file;
+
+fn read_note(path: &Path) -> std::io::Result<String> {
+    fs::read_to_string(path)
+}
+
+mod workspace {
+    pub(crate) mod git {
+        pub(crate) enum SyncGuard {}
+        pub(crate) fn lock_workspace_write(
+            _: &std::path::Path,
+            _: &str,
+        ) -> std::io::Result<Option<SyncGuard>> {
+            panic!("workspace locking is outside this standalone test");
+        }
+    }
+}
