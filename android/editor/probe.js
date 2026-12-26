@@ -1,5 +1,5 @@
 import {
-  checksumMismatch, createEditor, listDrafts, parseText, readDraft, removeDraft, trackDraft,
+  checksumMismatch, createEditor, listDrafts, mountMerge, parseText, readDraft, removeDraft, trackDraft,
 } from "./editor.js";
 
 const report = (message) => console.log("fixture:" + message);
@@ -44,7 +44,7 @@ function rejectMetadata(id, expected) {
 
 async function edit(quota) {
   if ((await listDrafts()).length) throw Error();
-  const file = parseText("\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nend");
+  const file = parseText(initial);
   let count = 0;
   let pending = false;
   const view = createEditor(container, () => {
@@ -133,12 +133,108 @@ async function recover() {
   const view = createEditor(container, () => report("failed-reopen-edit"), doc);
   const source = bom + view.state.doc.sliceString(0, undefined, separator);
   if (source !== text || !container.querySelector(".cm-content")) throw Error();
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
-  const hex = Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join("");
   await removeDraft(draft);
   if ((await listDrafts()).length) throw Error();
-  report("recovered-" + draft.bytes + "-" + hex);
+  await receipt(source);
 }
 
-(location.hash === "#recover" ? recover() : edit(location.hash === "#quota"))
-  .catch(() => report("failed-probe"));
+async function receipt(source) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
+  const hex = Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join("");
+  report("recovered-" + new Blob([source]).size + "-" + hex);
+}
+
+const scope = "synthetic-conflict-v1";
+const other = "synthetic-conflict-v2";
+const initial = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nend";
+
+async function until(check) {
+  const deadline = performance.now() + 10000;
+  while (performance.now() < deadline) {
+    const result = check();
+    if (result) return result;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw Error();
+}
+
+async function storedMerge(expected) {
+  const drafts = await listDrafts();
+  const [draft] = drafts;
+  if (drafts.length !== 1 || draft.mergeScope !== scope || !draft.revision ||
+      draft.name !== "合併草稿-" + name || draft.mergeCrc32 === undefined ||
+      draft.bytes !== new Blob([expected]).size || checksumMismatch(draft, expected) ||
+      await readDraft(draft, scope) !== expected) throw Error();
+  return draft;
+}
+
+async function editMerge() {
+  if ((await listDrafts()).length) throw Error();
+  const editor = mountMerge(container, scope, initial);
+  const input = await until(() => container.querySelector("textarea"));
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+  if (document.activeElement !== input) throw Error();
+  report("ready");
+  let last;
+  for (const suffix of ["a", "ab"]) {
+    const expected = initial + suffix;
+    await until(() => editor.text() === expected);
+    report("edited-" + suffix.length);
+    await until(() => container.textContent.includes("已保存至救援草稿"));
+    const draft = await storedMerge(expected);
+    if (last && (last.id !== draft.id || last.revision === draft.revision)) throw Error();
+    last = draft;
+    report("saved-" + suffix.length);
+  }
+}
+
+async function resumeMerge() {
+  const expected = initial + "ab";
+  const original = await storedMerge(expected);
+  if (await readDraft(original, other).then(() => true, () => false)) throw Error();
+  const button = (label) => Array.from(container.querySelectorAll("button"))
+    .find((b) => !b.disabled && b.textContent.startsWith(label));
+  const click = async (label) => (await until(() => button(label))).click();
+  const stale = mountMerge(container, other, initial);
+  await click("尋找相符的合併草稿");
+  await until(() => container.textContent.includes("沒有相符的舊合併草稿"));
+  if (stale.text() !== initial || button("預覽草稿")) throw Error();
+  stale.unmount();
+  report("scope-rejected");
+
+  const editor = mountMerge(container, scope, initial);
+  await click("尋找相符的合併草稿");
+  await click("預覽草稿");
+  const preview = await until(() => container.querySelector("pre"));
+  if (preview.textContent !== expected || editor.text() !== initial) throw Error();
+  report("previewed");
+  const modal = () => container.querySelector("dialog[open]");
+  await click("載入至合併編輯器");
+  await until(modal);
+  await click("取消載入");
+  await until(() => !modal());
+  if (editor.text() !== initial) throw Error();
+  report("cancelled");
+  await click("載入至合併編輯器");
+  await until(modal);
+  if (editor.text() !== initial) throw Error();
+  await click("確認載入草稿");
+  await until(() => !modal() && editor.text() === expected);
+  const input = container.querySelector("textarea");
+  if (document.activeElement !== input || input.value !== parseText(expected).doc ||
+      await readDraft(original, scope) !== expected) throw Error();
+  report("loaded-and-retained");
+  await receipt(editor.text());
+}
+
+async function run() {
+  switch (location.hash) {
+    case "#resume": return resumeMerge();
+    case "#merge": return editMerge();
+    case "#recover": return recover();
+    default: return edit(location.hash === "#quota");
+  }
+}
+
+run().catch(() => report("failed-probe"));

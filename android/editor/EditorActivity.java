@@ -87,7 +87,9 @@ public final class EditorActivity extends Activity {
         });
         setContentView(web);
         web.requestFocus();
-        String mode = getIntent().getBooleanExtra("recover", false) ? "recover"
+        boolean recover = getIntent().getBooleanExtra("recover", false);
+        String mode = getIntent().getBooleanExtra("merge", false) ? (recover ? "resume" : "merge")
+                : recover ? "recover"
                 : getIntent().getBooleanExtra("quota", false) ? "quota" : "edit";
         web.loadUrl(ORIGIN + "index.html#" + mode);
     }
