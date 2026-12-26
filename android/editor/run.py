@@ -1,6 +1,7 @@
 """Exercise only a fresh, isolated editor fixture APK on a dedicated AOSP emulator."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -50,10 +51,14 @@ def await_focus(adb, pid):
     # Check the current window, not a historic focus notification.
     activity = re.escape(PACKAGE)
     window = rf"Window\{{[0-9a-fA-F]+ u0 {activity}/(?:{activity})?\.EditorActivity\}}"
+    previous = None
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         state = adb("shell", "dumpsys", "window", "displays")
         focus = re.findall(r"^\s*mCurrentFocus=(.+)$", state, re.MULTILINE)
+        if os.environ.get("EDITOR_CI_FOCUS") and focus != previous:
+            print("AVD focus", focus, flush=True)
+            previous = focus
         if len(focus) == 1 and re.fullmatch(window, focus[0].strip()):
             require(adb("shell", "pidof", PACKAGE) == pid, "focused process")
             return

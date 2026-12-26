@@ -65,4 +65,7 @@ for key in window_animation_scale transition_animation_scale animator_duration_s
   "${device[@]}" shell settings put global "$key" 0
   [[ "$("${device[@]}" shell settings get global "$key" | tr -d '\r')" = 0 ]]
 done
+# Use the disposable runner's window state to diagnose system overlays.
+# Capture only the active component, without dumping any UI text.
+export EDITOR_CI_FOCUS=1
 python3 editor/run.py --serial emulator-5580 editor/fixture.apk
