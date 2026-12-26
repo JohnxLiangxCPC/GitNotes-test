@@ -168,7 +168,93 @@ async function storedMerge(expected) {
   return draft;
 }
 
-async function editMerge() {
+// Keep a real conflicting transaction open without modifying a record.
+// Opening it on a different connection lets the app queue reads as usual.
+async function withBlockedReads(action) {
+  const db = await new Promise((resolve, reject) => {
+    const open = indexedDB.open("gitnotes-recovery");
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  const tx = db.transaction(["notes", "contents"], "readwrite");
+  const store = tx.objectStore("notes");
+  let holding = true;
+  let active = false;
+  const deadline = performance.now() + 15000;
+  const closed = new Promise((resolve) => {
+    tx.oncomplete = () => resolve(!holding);
+    tx.onabort = () => resolve(false);
+  });
+  function keepAlive() {
+    store.count().onsuccess = () => {
+      active = true;
+      if (holding && performance.now() < deadline) keepAlive();
+    };
+  }
+  try {
+    keepAlive();
+    await until(() => active);
+    await action();
+  } finally {
+    holding = false;
+    db.close();
+    if (!(await closed)) throw Error();
+  }
+}
+
+const button = (label) => Array.from(container.querySelectorAll("button"))
+  .find((b) => !b.disabled && b.textContent.startsWith(label));
+const click = async (label) => (await until(() => button(label))).click();
+
+async function rescuePending(editor, last, expected, fault) {
+  await until(() => container.textContent.includes("無法保存合併草稿"));
+  if (!(await fault.rolledBack())) throw Error();
+  fault.restore();
+  const before = await storedMerge(initial + "a");
+  if (last.id !== before.id || last.revision !== before.revision || editor.text() !== expected) throw Error();
+  report("rollback-verified");
+  editor.unmount();
+  const reopened = mountMerge(container, scope, initial);
+  const memory = "預覽未存合併草稿";
+  const find = "尋找相符的合併草稿";
+  const stop = "停止等待合併草稿";
+  const field = await until(() => container.querySelector("textarea"));
+  for (const part of ["list", "body"]) {
+    if (part === "body") {
+      await click(find);
+      await until(() => button("預覽草稿"));
+    }
+    await withBlockedReads(async () => {
+      await click(part === "list" ? find : "預覽草稿");
+      await until(() => button(stop));
+      if (button(memory)) throw Error();
+      await click(stop);
+      await click(memory);
+      await until(() => container.querySelector("pre")?.textContent === expected);
+      if (reopened.text() !== initial || field.value !== parseText(initial).doc || button(stop)) throw Error();
+      report("stopped-" + part);
+    });
+    // A read queued after the blocked one must complete before checking for
+    // late state changes. Give React an opportunity to render those changes.
+    if (await readDraft(before, scope) !== initial + "a") throw Error();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    if (container.querySelector("pre")?.textContent !== expected ||
+        (part === "list" && button("預覽草稿")) || reopened.text() !== initial) throw Error();
+    report("retained-" + part);
+  }
+  await click("載入至合併編輯器");
+  await click("確認載入草稿");
+  await until(() => reopened.text() === expected && field.value === parseText(expected).doc &&
+    document.activeElement === field && !container.querySelector("dialog[open]"));
+  report("memory-loaded");
+  await click("重試合併草稿");
+  await until(() => !container.querySelector(".merge-alert"));
+  const saved = await storedMerge(expected);
+  if (saved.id !== before.id || saved.revision === before.revision) throw Error();
+  report("saved-2");
+}
+
+async function editMerge(blocked = false) {
   if ((await listDrafts()).length) throw Error();
   const editor = mountMerge(container, scope, initial);
   const input = await until(() => container.querySelector("textarea"));
@@ -177,14 +263,17 @@ async function editMerge() {
   if (document.activeElement !== input) throw Error();
   report("ready");
   let last;
+  let fault;
   for (const suffix of ["a", "ab"]) {
     const expected = initial + suffix;
     await until(() => editor.text() === expected);
     report("edited-" + suffix.length);
+    if (fault) return rescuePending(editor, last, expected, fault);
     await until(() => container.textContent.includes("已保存至救援草稿"));
     const draft = await storedMerge(expected);
     if (last && (last.id !== draft.id || last.revision === draft.revision)) throw Error();
     last = draft;
+    if (blocked) fault = rejectMetadata(draft.id, expected + "b");
     report("saved-" + suffix.length);
   }
 }
@@ -193,9 +282,6 @@ async function resumeMerge() {
   const expected = initial + "ab";
   const original = await storedMerge(expected);
   if (await readDraft(original, other).then(() => true, () => false)) throw Error();
-  const button = (label) => Array.from(container.querySelectorAll("button"))
-    .find((b) => !b.disabled && b.textContent.startsWith(label));
-  const click = async (label) => (await until(() => button(label))).click();
   const stale = mountMerge(container, other, initial);
   await click("尋找相符的合併草稿");
   await until(() => container.textContent.includes("沒有相符的舊合併草稿"));
@@ -236,6 +322,7 @@ async function resumeMerge() {
 async function run() {
   switch (location.hash) {
     case "#resume": return resumeMerge();
+    case "#merge-stall": return editMerge(true);
     case "#merge": return editMerge();
     case "#recover": return recover();
     default: return edit(location.hash === "#quota");
