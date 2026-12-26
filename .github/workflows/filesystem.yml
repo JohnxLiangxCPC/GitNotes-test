@@ -14,13 +14,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022]
+        os: [macos-15-intel, windows-2022]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: rustc -vV
       - run: cargo test --locked --lib
+      - name: Exercise the Windows GNU release target
+        if: runner.os == 'Windows'
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo test --locked --release --lib --target x86_64-pc-windows-gnu
       - name: Cross-compile the test harness for iOS and its simulator
         if: runner.os == 'macOS'
         run: |

@@ -246,6 +246,20 @@ mod tests {
         assert_eq!(fs::read_to_string(staged).unwrap(), "unrelated");
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn failed_replacement_removes_only_the_owned_stage() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.md");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("note.md"), "preserve").unwrap();
+        let file = PendingFile::new_in(dir.path()).unwrap();
+        let staged = file.path().to_owned();
+        assert!(file.publish(&target, true).is_err());
+        assert!(!staged.exists());
+        assert_eq!(fs::read(target.join("note.md")).unwrap(), b"preserve");
+    }
+
     #[test]
     fn failed_exclusive_publication_only_cleans_owned_files() {
         let dir = tempfile::tempdir().unwrap();

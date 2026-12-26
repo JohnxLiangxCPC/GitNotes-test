@@ -444,6 +444,39 @@ mod tests {
         assert!(doc.wrote_at(1));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn sharing_violation_after_staging_preserves_the_note_and_allows_retry() {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_TEMPORARY, FILE_SHARE_READ};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("鎖定.md");
+        fs::write(&path, "original").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let mut reader = None;
+        let result = doc.save_checked(0, 1, "draft".into(), || {
+            reader = Some(
+                fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(FILE_SHARE_READ)
+                    .open(&path)?,
+            );
+            Ok(())
+        });
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(32));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(doc.text(), "original");
+        assert!(!doc.wrote_at(1));
+        drop(reader.take().unwrap());
+        doc.save(0, 1, "draft".into()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"draft");
+        assert!(doc.wrote_at(1));
+        let attributes = fs::metadata(&path).unwrap().file_attributes();
+        assert_eq!(attributes & FILE_ATTRIBUTE_TEMPORARY, 0);
+    }
+
     #[test]
     fn swapped_stage_keeps_both_files_and_revision_retryable() {
         let dir = tempfile::tempdir().unwrap();
