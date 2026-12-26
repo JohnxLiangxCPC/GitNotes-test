@@ -46,13 +46,18 @@ def launch(adb, recover):
 
 
 def await_focus(adb, pid):
-    # A DOM focus event can precede Android installing the input target.
-    for _ in range(30):
-        log = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
-        focus = [m for m in log.splitlines() if m in ("focused", "blurred")]
-        if focus[-1:] == ["focused"]:
+    # DOM focus may precede Android selecting the activity as input target.
+    # Check the current window, not a historic focus notification.
+    activity = re.escape(PACKAGE)
+    window = rf"Window\{{[0-9a-fA-F]+ u0 {activity}/(?:{activity})?\.EditorActivity\}}"
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        state = adb("shell", "dumpsys", "window", "displays")
+        focus = re.findall(r"^\s*mCurrentFocus=(.+)$", state, re.MULTILINE)
+        if len(focus) == 1 and re.fullmatch(window, focus[0].strip()):
+            require(adb("shell", "pidof", PACKAGE) == pid, "focused process")
             return
-        time.sleep(0.2)
+        time.sleep(0.3)
     raise RuntimeError("Editor activity lacks window focus")
 
 
@@ -96,6 +101,7 @@ def exercise(adb, apk):
         await_focus(adb, pid)
         adb("shell", "input", "keyevent", "KEYCODE_A")
         wait_for(adb, pid, "saved-1")
+        await_focus(adb, pid)
         adb("shell", "input", "keyevent", "KEYCODE_B", "KEYCODE_HOME")
         events = wait_for(adb, pid, "saved-2")
         print("Edit phase", events, flush=True)
