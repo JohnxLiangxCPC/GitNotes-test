@@ -1,0 +1,29 @@
+name: Native note safety
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustc -vV
+      - run: cargo test --locked --lib
+      - name: Cross-compile the test harness for iOS and its simulator
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo test --locked --lib --no-run --target aarch64-apple-ios
+          cargo test --locked --lib --no-run --target aarch64-apple-ios-sim
