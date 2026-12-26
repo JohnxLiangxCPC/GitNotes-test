@@ -45,6 +45,17 @@ def launch(adb, recover):
     return pid
 
 
+def await_focus(adb, pid):
+    # A DOM focus event can precede Android installing the input target.
+    for _ in range(30):
+        log = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
+        focus = [m for m in log.splitlines() if m in ("focused", "blurred")]
+        if focus[-1:] == ["focused"]:
+            return
+        time.sleep(0.2)
+    raise RuntimeError("Editor activity lacks window focus")
+
+
 def wait_for(adb, pid, expected):
     deadline = time.monotonic() + 45
     while True:
@@ -82,6 +93,7 @@ def exercise(adb, apk):
     try:
         pid = launch(adb, False)
         wait_for(adb, pid, "ready")
+        await_focus(adb, pid)
         adb("shell", "input", "keyevent", "KEYCODE_A")
         wait_for(adb, pid, "saved-1")
         adb("shell", "input", "keyevent", "KEYCODE_B", "KEYCODE_HOME")

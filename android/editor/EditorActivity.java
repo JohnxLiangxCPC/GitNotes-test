@@ -2,6 +2,7 @@ package dev.gitnotes.test.editor;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
 import android.webkit.WebChromeClient;
@@ -13,6 +14,20 @@ import java.io.IOException;
 
 public final class EditorActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net/";
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        Log.i("EditorProgress", focused ? "focused" : "blurred");
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            Log.i("EditorProgress", "key-down");
+        }
+        return super.dispatchKeyEvent(event);
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -62,6 +77,8 @@ public final class EditorActivity extends Activity {
                 String value = msg.message();
                 if (value.matches("fixture:[a-z0-9-]{1,128}")) {
                     Log.i("EditorFixture", value.substring(8));
+                } else if (value.matches("input:[a-z]+")) {
+                    Log.i("EditorProgress", value);
                 } else if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                     Log.i("EditorFixture", "failed-script-" + msg.lineNumber());
                 }

@@ -27,7 +27,15 @@ async function edit() {
   });
   view.dispatch({ selection: { anchor: view.state.doc.length } });
   view.focus();
+  for (let i = 0; i < 100 && !view.hasFocus; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    view.focus();
+  }
   if (!view.hasFocus) throw Error();
+  console.log(view.contentDOM.editContext ? "input:context" : "input:dom");
+  for (const event of ["keydown", "beforeinput", "input"]) {
+    view.contentDOM.addEventListener(event, () => console.log("input:" + event), true);
+  }
   report("ready");
 }
 

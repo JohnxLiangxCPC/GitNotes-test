@@ -59,4 +59,10 @@ done
 sha256sum drafts.js
 python3 android_webview.py --serial emulator-5580 --recovery --timeout 120
 [[ -z "$("${device[@]}" reverse --list | tr -d '\r\n')" ]]
+# This is a fresh CI-only AVD. Home animations can exceed the editor's 650 ms
+# debounce, missing the pending-edit case even if both writes succeed.
+for key in window_animation_scale transition_animation_scale animator_duration_scale; do
+  "${device[@]}" shell settings put global "$key" 0
+  [[ "$("${device[@]}" shell settings get global "$key" | tr -d '\r')" = 0 ]]
+done
 python3 editor/run.py --serial emulator-5580 editor/fixture.apk
