@@ -91,6 +91,7 @@ sealed class Probe : Form
         {
             if (!e.Source.StartsWith(Origin + "index.html")) throw new InvalidDataException();
             var step = e.TryGetWebMessageAsString();
+            if (step.StartsWith("trace-")) { File.WriteAllText(report + ".trace", step); return; }
             Mark(step);
             try { await ComposeAsync(core, step); }
             catch (Exception ex)
