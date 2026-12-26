@@ -42,6 +42,48 @@ function rejectMetadata(id, expected) {
   };
 }
 
+// Only the native host (or Chromium test driver) sends composition events.
+async function editIme() {
+  if ((await listDrafts()).length) throw Error();
+  const file = parseText(initial);
+  let saves = 0;
+  const view = createEditor(container, () => tracker.schedule(), file.doc);
+  const source = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
+  const tracker = trackDraft(view, { name, ...file }, (status) => {
+    if (status !== "saved" || view.compositionStarted) report("failed-ime-write");
+    else saves++;
+  }, () => report("failed-snapshot"));
+  const input = view.contentDOM.editContext || view.contentDOM;
+  let starts = 0;
+  let ends = 0;
+  input.addEventListener("compositionstart", () => starts++);
+  input.addEventListener("compositionend", () => ends++);
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await until(() => { view.focus(); return view.hasFocus; });
+  report("ready");
+  await until(() => saves === 1);
+  const base = await readOnlyDraft();
+  if (base.text !== initial + "a" || source() !== base.text) throw Error();
+  report("saved-1");
+  for (const [value, stage] of [["ni", "phonetic"], ["你", "candidate"]]) {
+    await until(() => view.compositionStarted && source() === base.text + value);
+    // Hold past the 650 ms debounce and also attempt a manual checkpoint.
+    await new Promise((resolve) => setTimeout(resolve, 950));
+    if (await tracker.flush()) throw Error();
+    const held = await readOnlyDraft();
+    if (starts !== 1 || ends || saves !== 1 || !view.compositionStarted ||
+        source() !== base.text + value || held.text !== base.text ||
+        held.draft.id !== base.draft.id || held.draft.revision !== base.draft.revision) throw Error();
+    report("held-" + stage);
+  }
+  await until(() => !view.compositionStarted && saves === 2);
+  const final = await readOnlyDraft();
+  if (starts !== 1 || ends !== 1 || final.text !== base.text + "妳📝" ||
+      source() !== final.text || final.draft.id !== base.draft.id ||
+      final.draft.revision === base.draft.revision) throw Error();
+  report("saved-2");
+}
+
 async function edit(quota) {
   if ((await listDrafts()).length) throw Error();
   const file = parseText(initial);
@@ -321,6 +363,7 @@ async function resumeMerge() {
 
 async function run() {
   switch (location.hash) {
+    case "#ime": return editIme();
     case "#resume": return resumeMerge();
     case "#merge-stall": return editMerge(true);
     case "#merge": return editMerge();

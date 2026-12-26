@@ -2,6 +2,9 @@ package dev.gitnotes.test.editor;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.view.KeyEvent;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
@@ -14,6 +17,32 @@ import java.io.IOException;
 
 public final class EditorActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net/";
+
+    // Drive only this fixture's focused WebView, through the connection it
+    // supplied to Android. No keyboard installation or system IME changes.
+    private InputConnection connection;
+
+    private void compose(WebView view, String mark) {
+        String text;
+        switch (mark) {
+            case "fixture:saved-1": text = "ni"; break;
+            case "fixture:held-phonetic": text = "你"; break;
+            case "fixture:held-candidate": text = "妳📝"; break;
+            default: return;
+        }
+        InputConnection target = connection;
+        if (target == null || !view.hasWindowFocus() || !view.hasFocus()) {
+            Log.i("EditorFixture", "failed-input-target");
+            return;
+        }
+        Handler handler = target.getHandler();
+        if (handler == null) handler = view.getHandler();
+        if (!handler.post(() -> {
+            boolean ok = mark.equals("fixture:held-candidate")
+                    ? target.commitText(text, 1) : target.setComposingText(text, 1);
+            if (!ok) Log.i("EditorFixture", "failed-input-operation");
+        })) Log.i("EditorFixture", "failed-input-handler");
+    }
 
     @Override
     public void onWindowFocusChanged(boolean focused) {
@@ -33,7 +62,15 @@ public final class EditorActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Log.i("EditorProgress", "activity");
-        WebView web = new WebView(this);
+        boolean ime = getIntent().getBooleanExtra("ime", false);
+        WebView web = new WebView(this) {
+            @Override
+            public InputConnection onCreateInputConnection(EditorInfo info) {
+                InputConnection input = super.onCreateInputConnection(info);
+                if (ime) connection = input;
+                return input;
+            }
+        };
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowContentAccess(false);
@@ -77,6 +114,7 @@ public final class EditorActivity extends Activity {
                 String value = msg.message();
                 if (value.matches("fixture:[a-z0-9-]{1,128}")) {
                     Log.i("EditorFixture", value.substring(8));
+                    if (ime) compose(web, value);
                 } else if (value.matches("input:[a-z]+")) {
                     Log.i("EditorProgress", value);
                 } else if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
@@ -90,7 +128,7 @@ public final class EditorActivity extends Activity {
         boolean recover = getIntent().getBooleanExtra("recover", false);
         String mode = getIntent().getBooleanExtra("stall", false) && !recover ? "merge-stall"
                 : getIntent().getBooleanExtra("merge", false) ? (recover ? "resume" : "merge")
-                : recover ? "recover"
+                : recover ? "recover" : ime ? "ime"
                 : getIntent().getBooleanExtra("quota", false) ? "quota" : "edit";
         web.loadUrl(ORIGIN + "index.html#" + mode);
     }

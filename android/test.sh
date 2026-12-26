@@ -68,7 +68,7 @@ done
 # Use the disposable runner's window state to diagnose system overlays.
 # Capture only the active component, without dumping any UI text.
 export EDITOR_CI_FOCUS=1
-for scenario in merge-stall merge quota-close quota-retry background; do
+for scenario in ime merge-stall merge quota-close quota-retry background; do
   echo "Testing $scenario"
   python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario "$scenario"
 done

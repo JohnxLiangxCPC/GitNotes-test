@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
-SCENARIOS = ("background", "quota-close", "quota-retry", "merge", "merge-stall")
+SCENARIOS = ("background", "quota-close", "quota-retry", "merge", "merge-stall", "ime")
 
 
 def receipt(data):
@@ -45,10 +45,11 @@ def verify_install(adb, digest):
     require(adb("shell", "sha256sum", path).split() == [digest, path], "installed APK digest")
 
 
-def launch(adb, recover, *, quota=False, merge=False, stall=False):
+def launch(adb, recover, *, quota=False, merge=False, stall=False, ime=False):
     status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity",
                  "--ez", "recover", str(recover).lower(), "--ez", "quota", str(quota).lower(),
-                 "--ez", "merge", str(merge).lower(), "--ez", "stall", str(stall).lower())
+                 "--ez", "merge", str(merge).lower(), "--ez", "stall", str(stall).lower(),
+                 "--ez", "ime", str(ime).lower())
     require("Status: ok" in status.splitlines(), "activity launch")
     pid = adb("shell", "pidof", PACKAGE)
     require(re.fullmatch("[1-9][0-9]*", pid), "single activity process")
@@ -99,7 +100,9 @@ def wait_for(adb, pid, expected):
 
 def verify_events(events, scenario="background"):
     expected = ["ready", "edited-1", "saved-1", "edited-2"]
-    if scenario == "background":
+    if scenario == "ime":
+        expected = ["ready", "saved-1", "held-phonetic", "held-candidate", "saved-2"]
+    elif scenario == "background":
         expected.extend(["pending-2", "saved-2"])
     elif scenario == "merge-stall":
         expected.extend(["body-queued", "quota-denied", "rollback-verified", "stopped-list",
@@ -114,6 +117,8 @@ def verify_events(events, scenario="background"):
 
 
 def recovery_events(scenario):
+    if scenario == "ime":
+        return [receipt(EXPECTED.removesuffix(b"b") + "妳📝".encode())]
     if scenario in ("merge", "merge-stall"):
         return ["scope-rejected", "previewed", "cancelled", "loaded-and-retained", RECEIPT]
     return [PREVIOUS if scenario == "quota-close" else RECEIPT]
@@ -137,13 +142,16 @@ def exercise(adb, apk, scenario="background"):
     try:
         quota = scenario.startswith("quota-")
         merge = scenario in ("merge", "merge-stall")
-        pid = launch(adb, False, quota=quota, merge=merge, stall=scenario == "merge-stall")
+        pid = launch(adb, False, quota=quota, merge=merge, stall=scenario == "merge-stall",
+                     ime=scenario == "ime")
         wait_for(adb, pid, "ready")
         await_focus(adb, pid)
         adb("shell", "input", "keyevent", "KEYCODE_A")
         wait_for(adb, pid, "saved-1")
         await_focus(adb, pid)
-        if merge:
+        if scenario == "ime":
+            events = wait_for(adb, pid, "saved-2")
+        elif merge:
             adb("shell", "input", "keyevent", "KEYCODE_B")
             events = wait_for(adb, pid, "saved-2")
         elif quota:
