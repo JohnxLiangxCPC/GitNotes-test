@@ -102,7 +102,7 @@ impl PendingFile {
 
     pub(crate) fn verify_with(
         &self,
-        matches: impl FnOnce(&fs::File) -> io::Result<bool>,
+        matches: impl Fn(&fs::File) -> io::Result<bool>,
         check_target: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
         // File identity alone cannot detect an in-place edit. Verify the
@@ -125,6 +125,15 @@ impl PendingFile {
         if Stamp::file(staged.metadata()?) != Some(stamp) {
             return Err(changed());
         }
+        // Windows metadata has no Unix change time. A second writer can
+        // preserve the length and restore mtime while the target is checked.
+        #[cfg(windows)]
+        {
+            staged.rewind()?;
+            if !matches(staged)? {
+                return Err(changed());
+            }
+        }
         Ok(())
     }
 
@@ -146,6 +155,20 @@ impl PendingFile {
             return Err(io::Error::other("儲存資料夾已變更"));
         }
         self.verify()?;
+        #[cfg(windows)]
+        if replace {
+            // tempfile uses MoveFileExW, which can reject a destination
+            // still held by the editor or a disk check. std::fs::rename
+            // supports replacing an open file on modern Windows. Clear the
+            // temporary attribute first, without giving the extra path
+            // ownership of cleanup if either operation fails.
+            let mut attributes = tempfile::TempPath::try_from_path(self.path())?;
+            attributes.disable_cleanup(true);
+            attributes.keep().map_err(|error| error.error)?;
+            self.verify()?;
+            fs::rename(self.path(), destination)?;
+            return Ok(self.file.take().expect("not yet published").into_file());
+        }
         let temp = self.file.take().expect("not yet published");
         let result = if replace {
             temp.persist(destination)
