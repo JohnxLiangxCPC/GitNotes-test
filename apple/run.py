@@ -136,7 +136,11 @@ def installed(device, identifier, app):
     try:
         sim("bootstatus", udid, "-b", timeout=900)
         print("Simulator ready", device, flush=True)
-        sim("install", udid, str(app), timeout=180)
+        # On a new simulator bootstatus can return well before the first
+        # package installation and launch services are responsive. Wait for
+        # each original command. Repeating a timed-out launch can replay edits.
+        sim("install", udid, str(app), timeout=420)
+        print("Simulator installed", device, flush=True)
         data = Path(sim("get_app_container", udid, identifier, "data"))
         require(data.is_absolute() and data.is_dir(), "Missing installed app data")
         yield udid, data / "Documents"
@@ -146,9 +150,9 @@ def installed(device, identifier, app):
 
 
 @contextmanager
-def launch(udid, identifier, binary, mode, nonce):
+def launch(udid, identifier, binary, mode, nonce, *, first=False):
     if udid:
-        message = sim("launch", udid, identifier, mode, nonce)
+        message = sim("launch", udid, identifier, mode, nonce, timeout=300 if first else 90)
         match = re.fullmatch(re.escape(identifier) + r": ([1-9][0-9]*)", message)
         require(match, "No simulator process ID")
         try:
@@ -182,7 +186,7 @@ def run(device, source, merge_stall=False):
                 nonce = token_hex(12)
                 path = directory / ("events-" + nonce + ".json")
                 require(not path.exists(), "Stale result")
-                with launch(udid, identifier, binary, mode, nonce) as pid:
+                with launch(udid, identifier, binary, mode, nonce, first=number == 1) as pid:
                     require(pid not in pids, "Expected a fresh app process")
                     pids.add(pid)
                     deadline = monotonic() + 80
