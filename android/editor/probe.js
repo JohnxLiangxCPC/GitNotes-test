@@ -441,18 +441,25 @@ async function resumeMerge() {
 async function inspect() {
   const bar = document.createElement("div");
   bar.innerHTML = '<button aria-label="Open">O</button> <button disabled>Save</button> ' +
-    '<label><input type="checkbox" checked>Auto</label> <span>sample.md</span>' +
-    '<div role="status">測試中</div>';
+    '<label><input type="checkbox">Auto</label> <span>sample.md</span>' +
+    '<span role="status" aria-label="state">測試中</span>';
   container.before(bar);
   const view = createEditor(container, () => {}, "");
+  const box = bar.querySelector("input");
+  const notice = bar.querySelector("[role=status]");
   report("inspect-empty");
   let phase = 0;
   document.addEventListener("keydown", (event) => {
-    if (event.key.toLowerCase() !== "a" || event.repeat || phase >= 2) return;
+    if (event.key.toLowerCase() !== "a" || event.repeat || phase >= 4) return;
     event.preventDefault();
-    const value = ["樣本421abc", "樣本421abc🌱"][phase++];
+    const value = ["樣本421abc", "樣本421abc🌱", "樣本421abc🌱", "樣本421abc🌱"][phase++];
     view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: value}});
-    if (view.state.doc.toString() !== value) return report("failed-inspect");
+    box.checked = phase === 2 || phase === 3;
+    notice.textContent = box.checked ? "測試中" : "完成";
+    if (phase === 3) bar.querySelector("button").focus();
+    else view.focus();
+    if (view.state.doc.toString() !== value || box.matches(":checked") !== box.checked)
+      return report("failed-inspect");
     report("inspect-" + phase);
   }, true);
 }
