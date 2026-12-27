@@ -56,10 +56,16 @@ async function editClipboard() {
   }, () => report("failed-snapshot"));
   let prior;
   async function checkpoint(index, expected) {
-    await until(() => saves >= index);
+    await until(() => saves >= index).catch((error) => {
+      report("failed-save-timeout-" + index);
+      throw error;
+    });
     const next = await readOnlyDraft();
     if (saves !== index || next.text !== expected || source() !== expected ||
         (prior && (prior.id !== next.draft.id || prior.revision === next.draft.revision))) {
+      const kind = saves !== index ? "count" : next.text !== source() ? "stored" :
+        source() !== expected ? "editor" : "revision";
+      report("failed-" + kind + "-" + index);
       throw Error();
     }
     prior = next.draft;

@@ -80,8 +80,22 @@ def assets(source, dest):
     require(js.count(marker) == 1, "Unknown focus step")
     js = js.replace(marker, '  requestFocus();\n' + marker)
     js = js.replace('  input.focus();', '  requestFocus();\n  await until(() => document.activeElement === input);\n  input.focus();')
-    js = js.replace('  await until(() => { view.focus(); return view.hasFocus; });',
-                    '  requestFocus();\n  await until(() => view.hasFocus);')
+    # The native focus request may reset WebKit's DOM caret. Set the
+    # clipboard fixture's initial selection only after the focus handoff.
+    start = js.index("async function editClipboard()")
+    marker = """  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await until(() => { view.focus(); return view.hasFocus; });"""
+    end = js.index('  report("ready");', start)
+    require(js[start:end].count(marker) == 1, "Unknown clipboard focus step")
+    js = js[:start] + js[start:end].replace(marker, """  requestFocus();
+  await until(() => view.hasFocus);
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await until(() => {
+    const caret = getSelection();
+    return view.hasFocus && caret.isCollapsed && caret.anchorNode &&
+      view.contentDOM.contains(caret.anchorNode) &&
+      view.posAtDOM(caret.anchorNode, caret.anchorOffset) === view.state.doc.length;
+  });""") + js[end:]
     fallback = 'run().catch(() => report("failed-probe"));'
     require(js.count(fallback) == 1, "Unknown error callback")
     js = js.replace(fallback, """function requestFocus() {
