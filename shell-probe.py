@@ -60,7 +60,11 @@ def dispatch(note, exe, progid=None):
         assert _winapi.GetExitCodeProcess(args.process) == 0
     finally:
         _winapi.CloseHandle(args.process)
-    assert receipt.read_text(encoding="utf-8-sig") == str(note)
+    actual = receipt.read_text(encoding="utf-8-sig")
+    if actual != str(note):
+        print("Received spelling:", ascii(actual), "Expected:", ascii(str(note)), flush=True)
+        print("Same file:", note.samefile(actual), "Resolved:", ascii(str(Path(actual).resolve())), flush=True)
+    assert actual == str(note)
     receipt.unlink()
 
 
