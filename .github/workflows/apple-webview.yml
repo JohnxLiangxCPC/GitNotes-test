@@ -1,7 +1,7 @@
-name: Apple clipboard recovery
+name: Apple clipboard transport control
 on:
   push:
-    branches: [apple-clipboard]
+    branches: [apple-transport-control]
     paths:
       - 'android/editor/**'
       - 'apple/**'
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [macos]
+        device: [macos, iphone, ipad]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -24,4 +24,4 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
-          python3 apple/run.py ${{ matrix.device }} android/editor --disposable-clipboard
+          python3 apple/run.py ${{ matrix.device }} android/editor --disposable-clipboard --transport-control

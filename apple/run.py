@@ -49,6 +49,16 @@ def clipboard_plan():
     ]
 
 
+def transport_plan():
+    # The old public editor consumes only the precomposed plain text.
+    # Verify the different custom representation separately in the paste event.
+    body = "\ufeff\t  \r\nenda# 測試 📝  \r\n\r\n中文 \u00e9".encode()
+    return [
+        ("clipboard", ["ready", "selected", "saved-1", "cut", "undone", "redone", "distinct-formats", "pasted"]),
+        ("recover", [receipt(body)]),
+    ]
+
+
 def scenarios(merge_stall):
     return [("merge-stall", STALL) if merge_stall and mode == "merge" else (mode, events)
             for mode, events in PLAN]
@@ -63,7 +73,7 @@ def output(*args, timeout=90):
     return subprocess.check_output(args, timeout=timeout, text=True).strip()
 
 
-def assets(source, dest):
+def assets(source, dest, transport=False):
     for name in ("index.html", "editor.js", "licenses.md"):
         shutil.copyfile(source / name, dest / name)
     shutil.copyfile(ROOT / "driver.js", dest / "driver.js")
@@ -106,12 +116,15 @@ run().catch((error) => {
   const line = Number.isInteger(error?.line) ? error.line : 0;
   report("failed-probe-" + kind + "-" + line + (document.hasFocus() ? "-active" : "-inactive"));
 });""")
+    if transport:
+        require("distinct-formats" in js, "Expected transport fixture")
+        js = "globalThis.transportControl = true;\n" + js
     (dest / "probe.js").write_text(js)
     for name in ("editor.js", "probe.js", "driver.js"):
         print(name, sha256((dest / name).read_bytes()).hexdigest(), flush=True)
 
 
-def build(root, source, device, identifier):
+def build(root, source, device, identifier, transport=False):
     mobile = device != "macos"
     app = root / "Probe.app"
     resources = app if mobile else app / "Contents/Resources"
@@ -127,7 +140,7 @@ def build(root, source, device, identifier):
     else:
         info.update(LSMinimumSystemVersion="12.0")
     ((app if mobile else app / "Contents") / "Info.plist").write_bytes(plistlib.dumps(info))
-    assets(source, resources)
+    assets(source, resources, transport)
     sdk = "iphonesimulator" if mobile else "macosx"
     target = platform.machine() + ("-apple-ios15.0-simulator" if mobile else "-apple-macosx12.0")
     print("Building", device, target, output("xcrun", "--sdk", sdk, "--show-sdk-version"), flush=True)
@@ -201,13 +214,16 @@ def verify(data, pid, mode, expected):
     return events == expected
 
 
-def run(device, source, merge_stall=False, clipboard=False):
+def run(device, source, merge_stall=False, clipboard=False, transport=False):
     identifier = "dev.gitnotes.test.wkview.a" + token_hex(8)
     with TemporaryDirectory() as tmp:
-        app, binary = build(Path(tmp), source.resolve(), device, identifier)
+        app, binary = build(Path(tmp), source.resolve(), device, identifier, transport)
         with installed(device, identifier, app) as (udid, directory):
             pids = set()
             plan = clipboard_plan() if clipboard else scenarios(merge_stall)
+            if transport:
+                print("Transport control: composed plain text and separate decomposed marker", flush=True)
+                plan = transport_plan()
             for number, (mode, events) in enumerate(plan, 1):
                 nonce = token_hex(12)
                 path = directory / ("events-" + nonce + ".json")
@@ -238,7 +254,11 @@ if __name__ == "__main__":
     parser.add_argument("--merge-stall", action="store_true", help="Interrupt the second merge save and block reads")
     parser.add_argument("--disposable-clipboard", action="store_true",
                         help="Run only cut/undo/redo/paste and recovery on a disposable host")
+    parser.add_argument("--transport-control", action="store_true",
+                        help="Require distinct native clipboard representations and reopen the plain text")
     args = parser.parse_args()
+    if args.transport_control and not args.disposable_clipboard:
+        parser.error("The control requires --disposable-clipboard")
     if args.disposable_clipboard and args.merge_stall:
         parser.error("Use a separate profile for clipboard checks")
-    run(args.device, args.assets, args.merge_stall, args.disposable_clipboard)
+    run(args.device, args.assets, args.merge_stall, args.disposable_clipboard, args.transport_control)

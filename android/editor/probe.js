@@ -94,7 +94,11 @@ async function editClipboard() {
     const data = event.clipboardData;
     if (!event.isTrusted || !event.defaultPrevented || !data) return;
     const raw = data.getData("text/plain").replace(/\r\n/g, "\n");
-    if (encodeURIComponent(raw) !== fixture) return;
+    // Control: paste the composed spelling as plain text, but carry a
+    // distinct decomposed test string in the custom type on the same cut.
+    if (globalThis.transportControl) {
+      if (raw !== "# 測試 📝  \n\n中文 \u00e9") return;
+    } else if (encodeURIComponent(raw) !== fixture) return;
     data.setData(type, fixture);
     written = true;
   });
@@ -103,7 +107,12 @@ async function editClipboard() {
     pastes++;
     const exact = e.clipboardData?.getData(type) === fixture;
     if (!written || !exact) report(written ? "failed-format-return" : "failed-format-write");
-    else report("format-verified");
+    else if (globalThis.transportControl) {
+      const listed = e.clipboardData.types.includes(type);
+      const plain = e.clipboardData.getData("text/plain").replace(/\r\n/g, "\n");
+      if (!listed || plain !== "# 測試 📝  \n\n中文 \u00e9") report("failed-transport");
+      else report("distinct-formats");
+    } else report("format-verified");
     const text = e.clipboardData?.getData("text/plain").replace(/\r\n/g, "\n");
     clipboard = mismatch(text, part.replace(/\r\n/g, "\n"));
   }, true);
@@ -244,7 +253,9 @@ async function receipt(source) {
 
 const scope = "synthetic-conflict-v1";
 const other = "synthetic-conflict-v2";
-const initial = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nend";
+const initial = globalThis.transportControl
+  ? "\ufeff# 測試 📝  \r\n\r\n中文 \u00e9\t  \r\nend"
+  : "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nend";
 
 async function until(check) {
   const deadline = performance.now() + 10000;
