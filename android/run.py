@@ -1,0 +1,97 @@
+"""Check only the disposable probe on the dedicated CI emulator."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+api, apk = int(sys.argv[1]), Path(sys.argv[2])
+package = 'dev.note.storageprobe'
+assert api in (24, 35, 36)
+if not __debug__:
+    raise RuntimeError("assertions required")
+
+
+def adb(*args, check=True):
+    return subprocess.run(['adb', '-s', 'emulator-5580', *args],
+                          check=check, stdout=subprocess.PIPE, timeout=60).stdout
+
+
+def shell(*args):
+    return adb('shell', *args).decode().strip()
+
+
+def cat(name):
+    return adb('exec-out', 'run-as', package, 'cat', 'files/' + name)
+
+
+def processes():
+    rows = shell('ps', *(['-A'] if api >= 26 else [])).splitlines()
+    assert any(row.split()[-1:] in (['init'], ['/init']) for row in rows)
+    return [int(row.split()[1]) for row in rows if row.split()[-1:] == [package]]
+
+
+def wait_ready(phase):
+    end = time.monotonic() + 120
+    while time.monotonic() < end:
+        if cat(f'ready{phase}') == b'ok':
+            return
+        if b'failure' in shell('run-as', package, 'ls', 'files').encode().split():
+            raise RuntimeError(cat('failure')[:200])
+        time.sleep(1)
+    raise TimeoutError(phase)
+
+
+def check_notes(phase):
+    entries = set(shell('run-as', package, 'ls', '-a', 'files/notes').split()) - {'.', '..'}
+    known = {'note.md'} if phase == 1 else {'note.md', 'copy.md'}
+    stage, = entries - known
+    assert re.fullmatch(r'\.tmp[A-Za-z0-9]{6}', stage), entries
+    assert known <= entries
+    assert cat('notes/note.md') == original
+    assert cat('notes/' + stage) == edit
+    if phase > 1:
+        assert cat('notes/copy.md') == edit
+    return stage
+
+
+assert shell('getprop', 'ro.build.version.sdk') == str(api)
+assert shell('getprop', 'ro.product.cpu.abi') == 'x86_64'
+assert b'Success' in adb('install', str(apk))
+installed = shell('pm', 'path', package)
+assert re.fullmatch(r'package:/data/app/[A-Za-z0-9~_./+=-]+/base\.apk', installed), installed
+assert adb('exec-out', 'cat', installed.removeprefix('package:')) == apk.read_bytes()
+prefix = '\ufeff# 測試 🌿  \r\n'.encode()
+original = prefix + b'x' * (10_000_000 - len(prefix) - 2) + b'\r\n'
+edit = original + b'LocalEdit'
+pids, uids, stages = [], set(), set()
+for step in range(1, 4):
+    print(f'Starting step {step}', flush=True)
+    start = shell('am', 'start', '-W', '--user', '0', '-n', package + '/.Probe',
+                  '--ei', 'phase', str(step))
+    assert 'Status: ok' in start, start
+    wait_ready(step)
+    pid, uid = map(int, cat(f'process{step}').split())
+    assert pid not in pids and processes() == [pid]
+    assert uid >= 10000 and uid == int(shell('run-as', package, 'id', '-u'))
+    pids.append(pid)
+    uids.add(uid)
+    stages.add(check_notes(step))
+    assert processes() == [pid]
+    shell('am', 'force-stop', '--user', '0', package)
+    for _ in range(40):
+        if not processes():
+            break
+        time.sleep(0.25)
+    assert not processes()
+    stages.add(check_notes(step))
+    print(f'Step {step} matched before and after force-stop', flush=True)
+
+assert len(stages) == len(uids) == 1
+print('STORAGE_RESULT', json.dumps(dict(
+    api=api, build=shell('getprop', 'ro.build.id'), pids=pids, uid=uids.pop(),
+    apk=sha256(apk.read_bytes()).hexdigest(), original=sha256(original).hexdigest(),
+    edit=sha256(edit).hexdigest(), sizes=[100000, 1000000, 10000000],
+    race_rounds=8, lock_retry=True, same_mtime_retry=True, byte_checks=6)))

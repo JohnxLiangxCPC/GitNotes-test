@@ -1,4 +1,7 @@
-#![cfg(test)]
+#![cfg(any(test, target_os = "android"))]
+
+#[cfg(any(test, target_os = "android"))]
+mod android;
 
 mod directory;
 mod stable_file;
@@ -116,6 +119,7 @@ mod workspace {
 #[cfg(windows)]
 mod windows;
 
+#[cfg(test)]
 mod race;
 
 #[test]

@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[lib]
+crate-type = ["cdylib","rlib"]
+
 [dependencies]
+tempfile = "=3.27.0"
 same-file = "=1.0.6"
 
 [target.'cfg(unix)'.dependencies]
@@ -12,6 +16,3 @@ rustix = { version = "=1.1.6", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.101.0", features = ["Win32_Storage_FileSystem"] }
-
-[dev-dependencies]
-tempfile = "=3.27.0"
