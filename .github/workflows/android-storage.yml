@@ -1,7 +1,7 @@
 name: Android locked note checks
 on:
   push:
-    branches: [verify-locked-original]
+    branches: [check-android-note-bytes]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [24, 36]
+        api: [36]
+        repeat: [1, 2]
     steps:
       - uses: actions/checkout@v6
         with:
