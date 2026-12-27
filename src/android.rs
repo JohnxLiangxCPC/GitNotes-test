@@ -98,6 +98,8 @@ fn run(root: &Path, phase: i32) {
     let original = note(10_000_000);
     let edit = format!("{original}LocalEdit");
     if phase == 1 {
+        #[cfg(target_os = "android")]
+        crate::document::check_late_changes();
         prepare(&path);
         let mut doc = Document::open(&path).unwrap();
         doc.save_checked(0, 1, edit.clone(), || {

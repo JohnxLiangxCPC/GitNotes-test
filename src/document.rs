@@ -309,6 +309,10 @@ impl Document {
         if !self.matches_disk()? {
             return Err(io::Error::other("原檔已被其他程式修改，請另存副本"));
         }
+        self.verify_save_permissions(permissions)
+    }
+
+    fn verify_save_permissions(&self, permissions: &fs::Permissions) -> io::Result<()> {
         // Writing and syncing a large file can outlast an access grant.
         // Do not publish a stale permission mask even when the text is identical.
         if &self.writable_permissions()? != permissions {
@@ -352,11 +356,40 @@ impl Document {
         text: String,
         check: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
-        temp.verify_contents(text.as_bytes(), || {
+        let staged = temp.verify_contents(text.as_bytes(), || {
             check()?;
             self.verify_save_target(&permissions)
         })?;
-        let _guard = self.lock_publication()?;
+        self.finish_save(temp, staged, permissions, revision, text)
+    }
+
+    fn finish_save(
+        &mut self,
+        temp: PendingFile,
+        staged: Stamp,
+        permissions: fs::Permissions,
+        revision: u32,
+        text: String,
+    ) -> io::Result<()> {
+        // The second staging read may take time. Compare the original again
+        // through the lock owner (a separate read can fail on Windows).
+        let guard = self.lock_publication()?;
+        let file = guard.as_file();
+        let original =
+            Stamp::file(file.metadata()?).ok_or_else(|| io::Error::other("無法確認筆記版本"))?;
+        if !matches_saved(file, self.original.text.as_bytes())?
+            || Stamp::file(file.metadata()?) != Some(original)
+        {
+            return Err(io::Error::other("原檔已被其他程式修改，請另存副本"));
+        }
+        self.verify_save_permissions(&permissions)?;
+        // Do not trust a stage that changed while reading the locked file.
+        if Stamp::file(temp.as_file().metadata()?) != Some(staged) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "暫存內容已變更，已停止儲存，請重試或另存副本",
+            ));
+        }
         temp.as_file().set_permissions(permissions)?;
         // Capture identity before publication so no fallible reopen follows a save.
         let replacement = Handle::from_file(temp.as_file().try_clone()?)?;

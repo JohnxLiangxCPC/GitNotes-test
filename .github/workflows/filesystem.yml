@@ -1,7 +1,7 @@
 name: Native note safety
 on:
   push:
-    branches: [verify-staged-content-twice]
+    branches: [verify-locked-original]
   workflow_dispatch:
 
 permissions:

@@ -1,6 +1,6 @@
 #![cfg(any(test, target_os = "android"))]
 
-#[cfg(any(test, target_os = "android"))]
+#[cfg(any(target_os = "android", all(test, target_os = "linux")))]
 mod android;
 
 mod directory;
@@ -96,6 +96,7 @@ fn replaced_workspace_does_not_inherit_identity() {
 mod document {
     include!("document.rs");
     include!("restart.rs");
+    include!("late.rs");
 }
 #[allow(dead_code)]
 mod pending_file;

@@ -1,7 +1,7 @@
 use same_file::Handle;
 use std::{fs, io, path::Path, time::SystemTime};
 
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Stamp {
     modified: SystemTime,
     len: u64,

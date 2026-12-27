@@ -93,7 +93,7 @@ impl PendingFile {
         &self,
         expected: &[u8],
         check_target: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<Stamp> {
         self.verify_with(
             |staged| crate::document::matches_saved(staged, expected),
             check_target,
@@ -104,7 +104,7 @@ impl PendingFile {
         &self,
         matches: impl Fn(&fs::File) -> io::Result<bool>,
         check_target: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<Stamp> {
         // File identity alone cannot detect an in-place edit. Verify the
         // staged handle with bounded reads, then check its stamp again after
         // any potentially lengthy verification of the destination.
@@ -127,10 +127,10 @@ impl PendingFile {
         }
         // Require the second comparison even on a coarse Unix clock.
         staged.rewind()?;
-        if !matches(staged)? || Stamp::file(staged.metadata()?) != Some(stamp) {
+        if !matches(staged)? || Stamp::file(staged.metadata()?).as_ref() != Some(&stamp) {
             return Err(changed());
         }
-        Ok(())
+        Ok(stamp)
     }
 
     pub(crate) fn publish(self, destination: &Path, replace: bool) -> io::Result<()> {

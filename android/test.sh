@@ -2,9 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 api="$1"
-[[ "$api" = 35 || "$api" = 36 ]]
+[[ "$api" = 24 || "$api" = 36 ]]
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 tag=google_apis_ps16k
+if [[ "$api" = 24 ]]; then tag=google_apis; fi
 image="system-images;android-$api;$tag;x86_64"
 sdkmanager --install "$image" "emulator" "platforms;android-35" "build-tools;35.0.0" </dev/null
 export NDK_HOME="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
