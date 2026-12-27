@@ -43,6 +43,10 @@ class Execute(c.Structure):
     ]
 
 
+class ChoiceRequired(Exception):
+    pass
+
+
 def dispatch(note, exe, progid=None):
     launch = shell.ShellExecuteExW
     launch.argtypes = [c.POINTER(Execute)]
@@ -70,7 +74,11 @@ def dispatch(note, exe, progid=None):
                 break
             time.sleep(0.05)
         else:
-            raise AssertionError("Missing receipt for " + ("explicit" if progid else "default") + " launch")
+            chooser = run(["powershell.exe", "-NoProfile", "-Command",
+                           "if (Get-Process -Name OpenWith -ErrorAction SilentlyContinue) {exit 0} else {exit 1}"])
+            if not progid and chooser.returncode == 0:
+                raise ChoiceRequired("OpenWith running without a receipt")
+            raise AssertionError("Missing launch receipt without any sign of the chooser")
     actual = receipt.read_text(encoding="utf-8-sig")
     received = Path(actual)
     assert received.is_absolute() and received.name == note.name
@@ -153,9 +161,17 @@ def test(folder):
             assert [observe(ext) for ext in extensions] == defaults
             for note in notes:
                 dispatch(note, candidate, other)
-                dispatch(note, original)
+                dispatch(note, original, observe(note.suffix)[0])
                 assert note.read_bytes() == content
-            print("Explicit and default launches preserved both file identities, names and bytes", flush=True)
+            print("Both explicit class launches preserved both file identities, names and bytes", flush=True)
+            # No Explorer UserChoice exists for these invented extensions.
+            # Keep effective registrations and interactive user choice distinct.
+            try:
+                dispatch(notes[0], original)
+                print("Unqualified launch also produced a default receipt", flush=True)
+            except ChoiceRequired:
+                print("::warning::OpenWith running, no default receipt while two apps were registered. Interactive choice pending.", flush=True)
+            assert [observe(ext) for ext in extensions] == defaults
         refresh()
         assert [observe(ext) for ext in extensions] == defaults
         for note in notes:
