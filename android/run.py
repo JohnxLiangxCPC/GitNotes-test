@@ -9,7 +9,7 @@ import time
 
 api, apk = int(sys.argv[1]), Path(sys.argv[2])
 package = 'dev.note.storageprobe'
-assert api in (24, 35, 36)
+assert api in (35, 36)
 if not __debug__:
     raise RuntimeError("assertions required")
 
@@ -59,6 +59,9 @@ def check_notes(phase):
 
 assert shell('getprop', 'ro.build.version.sdk') == str(api)
 assert shell('getprop', 'ro.product.cpu.abi') == 'x86_64'
+pagesize = int(shell('getconf', 'PAGE_SIZE'))
+print(f'Android getconf PAGE_SIZE={pagesize}', flush=True)
+assert pagesize == 16384
 assert b'Success' in adb('install', str(apk))
 installed = shell('pm', 'path', package)
 assert re.fullmatch(r'package:/data/app/[A-Za-z0-9~_./+=-]+/base\.apk', installed), installed
@@ -73,7 +76,8 @@ for step in range(1, 4):
                   '--ei', 'phase', str(step))
     assert 'Status: ok' in start, start
     wait_ready(step)
-    pid, uid = map(int, cat(f'process{step}').split())
+    pid, uid, process_page = map(int, cat(f'process{step}').split())
+    assert process_page == pagesize, process_page
     running = processes()
     assert pid not in pids and running == [pid], (pid, running)
     assert uid >= 10000 and uid == int(shell('run-as', package, 'id', '-u'))
@@ -92,7 +96,7 @@ for step in range(1, 4):
 
 assert len(stages) == len(uids) == 1
 print('STORAGE_RESULT', json.dumps(dict(
-    api=api, build=shell('getprop', 'ro.build.id'), pids=pids, uid=uids.pop(),
+    api=api, page_bytes=pagesize, build=shell('getprop', 'ro.build.id'), pids=pids, uid=uids.pop(),
     apk=sha256(apk.read_bytes()).hexdigest(), original=sha256(original).hexdigest(),
     edit=sha256(edit).hexdigest(), sizes=[100000, 1000000, 10000000],
     race_rounds=8, lock_retry=True, same_mtime_retry=True, byte_checks=6)))

@@ -3,6 +3,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Process;
 import android.system.Os;
+import android.system.OsConstants;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -27,7 +28,9 @@ public final class Probe extends Activity {
                 File info = new File(root, "process" + phase);
                 if (!info.createNewFile()) throw new IllegalStateException("duplicate invocation");
                 try (FileOutputStream out = new FileOutputStream(info)) {
-                    out.write((Process.myPid() + " " + Process.myUid()).getBytes(StandardCharsets.UTF_8));
+                    long page = Os.sysconf(OsConstants._SC_PAGESIZE);
+                    String identity = Process.myPid() + " " + Process.myUid() + " " + page;
+                    out.write(identity.getBytes(StandardCharsets.UTF_8));
                     out.getFD().sync();
                 }
                 exercise(phase);
