@@ -79,6 +79,13 @@ def check_writers(binary, simulator, case):
                 elif case == "replace":
                     new = root / "replacement"
                     new.write_bytes(INITIAL)
+                    # MoveFileEx can reject replacement of an open destination
+                    # on Windows. Move it aside first, without deleting either
+                    # file. The paused writer resumes only after both renames.
+                    if os.name == "nt":
+                        prior = root / "prior"
+                        note.rename(prior)
+                        require(prior.read_bytes() == INITIAL, "relocated original")
                     new.replace(note)
                 else:
                     raise ValueError("Unexpected test")
