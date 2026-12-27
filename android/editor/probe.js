@@ -54,6 +54,7 @@ async function editClipboard() {
     if (status !== "saved") report("failed-clipboard-save");
     else saves++;
   }, () => report("failed-snapshot"));
+  let prior;
   let clipboard = "missing";
   function mismatch(actual, expected) {
     if (actual == null) return "missing";
