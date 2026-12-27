@@ -130,7 +130,8 @@ public final class EditorActivity extends Activity {
         setContentView(web);
         web.requestFocus();
         boolean recover = getIntent().getBooleanExtra("recover", false);
-        String mode = getIntent().getBooleanExtra("stall", false) && !recover ? "merge-stall"
+        String mode = getIntent().getBooleanExtra("inspect", false) ? "inspect"
+                : getIntent().getBooleanExtra("stall", false) && !recover ? "merge-stall"
                 : getIntent().getBooleanExtra("merge", false) ? (recover ? "resume" : "merge")
                 : recover ? "recover"
                 : getIntent().getBooleanExtra("clipboard", false) ? "clipboard"

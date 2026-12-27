@@ -11,7 +11,7 @@ from zipfile import ZipFile
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
 IME_FINISH = {"ime": "saved-2", "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
-SCENARIOS = ("background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
+SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
 
 
 def receipt(data):
@@ -150,6 +150,10 @@ def exercise(adb, apk, scenario="background"):
     confirm_install(install)
     verify_install(adb, digest)
     try:
+        if scenario == "inspect":
+            from inspect_ui import observe
+            observe(adb)
+            return
         quota = scenario.startswith("quota-")
         merge = scenario in ("merge", "merge-stall")
         pid = launch(adb, False, quota=quota, merge=merge, stall=scenario == "merge-stall",

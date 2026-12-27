@@ -436,8 +436,30 @@ async function resumeMerge() {
   await receipt(editor.text());
 }
 
+// Compare WebView accessibility fields for an empty editor and one-line text.
+// The host sees only labels from this fixed test form, never a hierarchy dump.
+async function inspect() {
+  const bar = document.createElement("div");
+  bar.innerHTML = '<button aria-label="Open">O</button> <button disabled>Save</button> ' +
+    '<label><input type="checkbox" checked>Auto</label> <span>sample.md</span>' +
+    '<div role="status">測試中</div>';
+  container.before(bar);
+  const view = createEditor(container, () => {}, "");
+  report("inspect-empty");
+  let phase = 0;
+  document.addEventListener("keydown", (event) => {
+    if (event.key.toLowerCase() !== "a" || event.repeat || phase >= 2) return;
+    event.preventDefault();
+    const value = ["樣本421abc", "樣本421abc🌱"][phase++];
+    view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: value}});
+    if (view.state.doc.toString() !== value) return report("failed-inspect");
+    report("inspect-" + phase);
+  }, true);
+}
+
 async function run() {
   switch (location.hash) {
+    case "#inspect": return inspect();
     case "#clipboard": return editClipboard();
     case "#ime":
     case "#ime-cancel":
