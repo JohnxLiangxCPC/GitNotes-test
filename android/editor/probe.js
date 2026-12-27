@@ -43,6 +43,60 @@ function rejectMetadata(id, expected) {
 }
 
 // Only the native host (or Chromium test driver) sends composition events.
+// Use the WebView's native clipboard, not synthetic DOM clipboard events.
+// Selection offsets refer to the editor's LF-normalized document.
+async function editClipboard() {
+  if ((await listDrafts()).length) throw Error();
+  const file = parseText(initial);
+  const view = createEditor(container, () => tracker.schedule(), file.doc);
+  const source = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
+  let saves = 0;
+  const tracker = trackDraft(view, { name, ...file }, (status) => {
+    if (status !== "saved") report("failed-clipboard-save");
+    else saves++;
+  }, () => report("failed-snapshot"));
+  let prior;
+  async function checkpoint(index, expected) {
+    await until(() => saves >= index);
+    const next = await readOnlyDraft();
+    if (saves !== index || next.text !== expected || source() !== expected ||
+        (prior && (prior.id !== next.draft.id || prior.revision === next.draft.revision))) {
+      throw Error();
+    }
+    prior = next.draft;
+  }
+  let cuts = 0;
+  let pastes = 0;
+  view.contentDOM.addEventListener("cut", (e) => { if (e.isTrusted) cuts++; }, true);
+  view.contentDOM.addEventListener("paste", (e) => { if (e.isTrusted) pastes++; }, true);
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await until(() => { view.focus(); return view.hasFocus; });
+  report("ready");
+  const full = initial + "a";
+  const part = full.slice(file.bom.length, full.indexOf("\t"));
+  const rest = full.slice(full.indexOf("\t"));
+  await checkpoint(1, full);
+  const head = view.state.doc.toString().indexOf("\t");
+  view.dispatch({ selection: { anchor: 0, head } });
+  await until(() => view.hasFocus && !getSelection().isCollapsed);
+  const range = view.state.selection.main;
+  if (view.state.doc.sliceString(range.from, range.to, file.separator) !== part) throw Error();
+  report("selected");
+  report("saved-1");
+  await checkpoint(2, file.bom + rest);
+  if (cuts !== 1 || pastes) throw Error();
+  report("cut");
+  await checkpoint(3, full);
+  report("undone");
+  await checkpoint(4, file.bom + rest);
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await until(() => view.hasFocus && getSelection().isCollapsed);
+  report("redone");
+  await checkpoint(5, file.bom + rest + part);
+  if (cuts !== 1 || pastes !== 1) throw Error();
+  report("pasted");
+}
+
 async function editIme(mode) {
   if ((await listDrafts()).length) throw Error();
   const file = parseText(initial);
@@ -384,6 +438,7 @@ async function resumeMerge() {
 
 async function run() {
   switch (location.hash) {
+    case "#clipboard": return editClipboard();
     case "#ime":
     case "#ime-cancel":
     case "#ime-stop": return editIme(location.hash.slice(1));

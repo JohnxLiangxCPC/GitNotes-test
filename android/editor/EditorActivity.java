@@ -132,7 +132,9 @@ public final class EditorActivity extends Activity {
         boolean recover = getIntent().getBooleanExtra("recover", false);
         String mode = getIntent().getBooleanExtra("stall", false) && !recover ? "merge-stall"
                 : getIntent().getBooleanExtra("merge", false) ? (recover ? "resume" : "merge")
-                : recover ? "recover" : ime ? scenario
+                : recover ? "recover"
+                : getIntent().getBooleanExtra("clipboard", false) ? "clipboard"
+                : ime ? scenario
                 : getIntent().getBooleanExtra("quota", false) ? "quota" : "edit";
         web.loadUrl(ORIGIN + "index.html#" + mode);
     }

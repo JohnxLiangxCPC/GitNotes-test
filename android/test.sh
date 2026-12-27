@@ -68,6 +68,8 @@ done
 # Use the disposable runner's window state to diagnose system overlays.
 # Capture only the active component, without dumping any UI text.
 export EDITOR_CI_FOCUS=1
+# Clipboard tests are confined to this newly-created, disposable AVD.
+python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario clipboard --disposable-clipboard
 for scenario in ime-stop ime-cancel ime merge-stall merge quota-close quota-retry background; do
   echo "Testing $scenario"
   python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario "$scenario"

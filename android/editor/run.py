@@ -11,7 +11,7 @@ from zipfile import ZipFile
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
 IME_FINISH = {"ime": "saved-2", "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
-SCENARIOS = ("background", "quota-close", "quota-retry", "merge", "merge-stall", *IME_FINISH)
+SCENARIOS = ("background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
 
 
 def receipt(data):
@@ -46,11 +46,11 @@ def verify_install(adb, digest):
     require(adb("shell", "sha256sum", path).split() == [digest, path], "installed APK digest")
 
 
-def launch(adb, recover, *, quota=False, merge=False, stall=False, ime="none"):
+def launch(adb, recover, *, quota=False, merge=False, stall=False, ime="none", clipboard=False):
     status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity",
                  "--ez", "recover", str(recover).lower(), "--ez", "quota", str(quota).lower(),
                  "--ez", "merge", str(merge).lower(), "--ez", "stall", str(stall).lower(),
-                 "--es", "ime", ime)
+                 "--es", "ime", ime, "--ez", "clipboard", str(clipboard).lower())
     require("Status: ok" in status.splitlines(), "activity launch")
     pid = adb("shell", "pidof", PACKAGE)
     require(re.fullmatch("[1-9][0-9]*", pid), "single activity process")
@@ -108,6 +108,8 @@ def verify_events(events, scenario="background"):
         expected.extend(["saved-1", "held-phonetic", "held-candidate"])
         if scenario != "ime-stop":
             expected.append(IME_FINISH[scenario])
+    elif scenario == "clipboard":
+        expected = ["ready", "selected", "saved-1", "cut", "undone", "redone", "pasted"]
     elif scenario == "background":
         expected.extend(["pending-2", "saved-2"])
     elif scenario == "merge-stall":
@@ -123,6 +125,8 @@ def verify_events(events, scenario="background"):
 
 
 def recovery_events(scenario):
+    if scenario == "clipboard":
+        return [receipt("\ufeff\t  \r\nenda# 測試 📝  \r\n\r\n中文 e\u0301".encode())]
     if scenario == "ime":
         return [receipt(EXPECTED.removesuffix(b"b") + "妳📝".encode())]
     if scenario in ("merge", "merge-stall"):
@@ -149,7 +153,7 @@ def exercise(adb, apk, scenario="background"):
         quota = scenario.startswith("quota-")
         merge = scenario in ("merge", "merge-stall")
         pid = launch(adb, False, quota=quota, merge=merge, stall=scenario == "merge-stall",
-                     ime=scenario if scenario in IME_FINISH else "none")
+                     ime=scenario if scenario in IME_FINISH else "none", clipboard=scenario == "clipboard")
         wait_for(adb, pid, "ready")
         await_focus(adb, pid)
         adb("shell", "input", "keyevent", "KEYCODE_A")
@@ -157,6 +161,11 @@ def exercise(adb, apk, scenario="background"):
         await_focus(adb, pid)
         if scenario in IME_FINISH:
             events = wait_for(adb, pid, IME_FINISH[scenario])
+        elif scenario == "clipboard":
+            for key, stage in [("X", "cut"), ("Z", "undone"), ("Y", "redone"), ("V", "pasted")]:
+                await_focus(adb, pid)
+                adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
+                events = wait_for(adb, pid, stage)
         elif merge:
             adb("shell", "input", "keyevent", "KEYCODE_B")
             events = wait_for(adb, pid, "saved-2")
@@ -192,7 +201,10 @@ if __name__ == "__main__":
     parser.add_argument("--serial", required=True)
     parser.add_argument("apk", type=Path)
     parser.add_argument("--scenario", choices=SCENARIOS, default="background")
+    parser.add_argument("--disposable-clipboard", action="store_true",
+                        help="Allow the clipboard scenario to replace this test emulator's clipboard")
     args = parser.parse_args()
+    require((args.scenario == "clipboard") == args.disposable_clipboard, "clipboard opt-in")
     require(re.fullmatch(r"emulator-[0-9]+", args.serial), "emulator serial")
 
     def adb(*commands):
