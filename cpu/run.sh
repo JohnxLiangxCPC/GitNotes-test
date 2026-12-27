@@ -55,7 +55,7 @@ done
 [[ "$("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" = "$api" ]]
 "${device[@]}" shell dumpsys webviewupdate | grep 'Current WebView package'
 "${device[@]}" shell input keyevent 82
-emulator -version
+grep "^Pkg.Revision" "$ANDROID_HOME/emulator/source.properties"
 gcc -Wall -Wextra -Werror -O2 -mssse3 -static phadd.c -o "$RUNNER_TEMP/arith"
 objdump -d --disassemble=main "$RUNNER_TEMP/arith" | grep phaddd
 "$RUNNER_TEMP/arith"
