@@ -81,6 +81,20 @@ import AppKit
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) { mark("failed-provisional") }
 
+    // Never target a different window or synthesize system-wide keys.
+    private func clipboard(_ step: String, in view: WKWebView) {
+        guard step == "saved-1" || step == "redone" else { return }
+        let action = NSSelectorFromString(step == "saved-1" ? "cut:" : "paste:")
+        #if os(iOS)
+        let sent = view.window?.isKeyWindow == true &&
+            UIApplication.shared.sendAction(action, to: nil, from: view, for: nil)
+        #else
+        let sent = view.window?.isKeyWindow == true &&
+            NSApp.sendAction(action, to: nil, from: view)
+        #endif
+        if !sent { mark("failed-action-" + step) }
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let text = message.body as? String else {
             mark("failed-message")
@@ -111,6 +125,9 @@ import AppKit
             mark("recovered-\(body.count)-\(sha)")
         } else {
             mark(text)
+            if mode == "clipboard", let view = message.webView {
+                clipboard(text, in: view)
+            }
         }
     }
 }

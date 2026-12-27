@@ -1,7 +1,7 @@
-name: Apple editor recovery
+name: Apple clipboard recovery
 on:
   push:
-    branches: [ipad-webview]
+    branches: [apple-clipboard]
     paths:
       - 'android/editor/**'
       - 'apple/**'
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [ipad]
+        device: [macos, iphone, ipad]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -24,4 +24,4 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
-          python3 apple/run.py ${{ matrix.device }} android/editor --merge-stall
+          python3 apple/run.py ${{ matrix.device }} android/editor --disposable-clipboard
