@@ -1,0 +1,17 @@
+name: Windows file dispatch
+on:
+  push:
+    branches: [windows-open-with]
+    paths: ['shell-probe.py', '.github/workflows/open-with.yml']
+
+permissions:
+  contents: read
+jobs:
+  dispatch:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python -I shell-probe.py

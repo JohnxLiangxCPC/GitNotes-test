@@ -1,0 +1,157 @@
+"""Exercise Windows shell dispatch on random, disposable file types only."""
+import ctypes as c
+from ctypes import wintypes as w
+from contextlib import ExitStack
+import os
+from pathlib import Path
+import platform
+from subprocess import run
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+import winreg
+
+shell = c.WinDLL("shell32", use_last_error=True)
+query = c.WinDLL("shlwapi").AssocQueryStringW
+query.argtypes = [w.DWORD, c.c_int, w.LPCWSTR, w.LPCWSTR, w.LPWSTR, c.POINTER(w.DWORD)]
+query.restype = c.c_long
+shell.SHChangeNotify.argtypes = [c.c_long, w.UINT, c.c_void_p, c.c_void_p]
+shell.SHChangeNotify.restype = None
+
+# No interaction, network or real editor. Save the argument receipt beside
+# this synthetic executable, never write to the note supplied by the shell.
+STUB = """
+using System;
+using System.IO;
+using System.Reflection;
+class Receipt {
+    public static int Main(string[] args) {
+        if (args.Length != 1 || !File.Exists(args[0])) return 17;
+        File.WriteAllText(Assembly.GetExecutingAssembly().Location + ".txt", args[0]);
+        return 0;
+    }
+}
+"""
+
+
+class Execute(c.Structure):
+    _fields_ = [
+        ("size", w.DWORD), ("mask", w.ULONG), ("hwnd", w.HWND), ("verb", w.LPCWSTR),
+        ("file", w.LPCWSTR), ("params", w.LPCWSTR), ("dir", w.LPCWSTR), ("show", c.c_int),
+        ("instance", w.HINSTANCE), ("ids", c.c_void_p), ("cls", w.LPCWSTR),
+        ("key", w.HKEY), ("hotkey", w.DWORD), ("icon", w.HANDLE), ("process", w.HANDLE),
+    ]
+
+
+def dispatch(note, exe, progid=None):
+    launch = shell.ShellExecuteExW
+    launch.argtypes = [c.POINTER(Execute)]
+    launch.restype = w.BOOL
+    receipt = Path(str(exe) + ".txt")
+    assert not receipt.exists()
+    # Synchronous dispatch, no dialog, explicit class only for the alternate.
+    args = Execute(size=c.sizeof(Execute), mask=0x100 | 0x400 | 0x40 | bool(progid),
+                   file=str(note), verb="open", cls=progid)
+    if not launch(c.byref(args)):
+        raise c.WinError(c.get_last_error())
+    import _winapi
+    assert args.process
+    try:
+        assert _winapi.WaitForSingleObject(args.process, 15000) == 0
+        assert _winapi.GetExitCodeProcess(args.process) == 0
+    finally:
+        _winapi.CloseHandle(args.process)
+    assert receipt.read_text(encoding="utf-8-sig") == str(note)
+    receipt.unlink()
+
+
+def observe(ext):
+    result = []
+    for field in (20, 1):  # Effective ProgID and command
+        value = c.create_unicode_buffer(32768)
+        count = w.DWORD(len(value))
+        code = query(0, field, ext, None, value, c.byref(count))
+        if code or not value.value:
+            raise RuntimeError(f"Cannot read association field {field}, HRESULT {code:#x}")
+        result.append(value.value)
+    return result
+
+
+def set_key(stack, key, value, name=""):
+    root = winreg.HKEY_CURRENT_USER
+    path = r"Software\Classes"
+    for component in key.split("\\"):
+        path += "\\" + component
+        try:
+            winreg.OpenKey(root, path).Close()
+        except FileNotFoundError:
+            winreg.CreateKey(root, path).Close()
+            stack.callback(winreg.DeleteKey, root, path)
+    with winreg.OpenKey(root, path, 0, winreg.KEY_SET_VALUE) as target:
+        winreg.SetValueEx(target, name, 0, winreg.REG_SZ, value)
+    stack.callback(delete_value, path, name)
+
+
+def delete_value(path, name):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as key:
+        winreg.DeleteValue(key, name)
+
+
+def register(stack, progid, exe):
+    set_key(stack, progid, "Shell receipt probe")
+    set_key(stack, progid + r"\shell\open\command", f'"{exe}" "%1"')
+
+
+def refresh():
+    shell.SHChangeNotify(0x08000000, 0x1000, None, None)
+
+
+def test(folder):
+    import shutil
+    tag = uuid4().hex[:12]
+    first, other = "Default." + tag, "Candidate." + tag
+    original, candidate = folder / "First App.exe", folder / "Other App.exe"
+    source = folder / "receipt.cs"
+    source.write_text(STUB, encoding="ascii")
+    compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    run([compiler, "/nologo", "/target:winexe", "/out:" + str(original), source], check=True)
+    shutil.copyfile(original, candidate)
+    content = "# 測試\r\n😀  \r\n".encode("utf-8-sig")
+    extensions = [".a" + tag, ".b" + tag]
+    notes = [folder / ("筆記 A & B (一) % 😀" + ext) for ext in extensions]
+    with ExitStack() as base:
+        register(base, first, original)
+        for note in notes:
+            note.write_bytes(content)
+            set_key(base, note.suffix, first)
+        refresh()
+        defaults = [observe(ext) for ext in extensions]
+        assert all(p == first for p, command in defaults)
+        for note in notes:
+            dispatch(note, original)
+        print("Two synthetic default handlers verified", flush=True)
+        with ExitStack() as alternate:
+            register(alternate, other, candidate)
+            for ext in extensions:
+                set_key(alternate, ext + r"\OpenWithProgids", "", other)
+            refresh()
+            assert [observe(ext) for ext in extensions] == defaults
+            for note in notes:
+                dispatch(note, candidate, other)
+                dispatch(note, original)
+                assert note.read_bytes() == content
+            print("Explicit and default launches preserved both paths and file bytes", flush=True)
+        refresh()
+        assert [observe(ext) for ext in extensions] == defaults
+        for note in notes:
+            dispatch(note, original)
+            assert note.read_bytes() == content
+        print("Default handlers survived alternate removal", flush=True)
+
+
+if __name__ == "__main__":
+    print(platform.version(), flush=True)
+    with TemporaryDirectory(prefix="Shell probe 中文 ") as tmp:
+        try:
+            test(Path(tmp))
+        finally:
+            refresh()
