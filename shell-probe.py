@@ -88,6 +88,53 @@ def dispatch(note, exe, progid=None):
     receipt.unlink()
 
 
+def listed(ext):
+    """Ask the shell which apps it offers, independently of the ProgID query."""
+    ole = c.OleDLL("ole32")
+    ole.CoInitializeEx(None, 2)
+    try:
+        return enumerate_handlers(ext)
+    finally:
+        ole.CoUninitialize()
+
+
+def enumerate_handlers(ext):
+    ptr = c.c_void_p
+    free = c.WinDLL("ole32").CoTaskMemFree
+    free.argtypes = [ptr]
+    free.restype = None
+
+    def method(instance, slot, *args):
+        table = c.cast(instance, c.POINTER(c.POINTER(ptr))).contents
+        return c.WINFUNCTYPE(c.c_long, ptr, *args)(table[slot])
+
+    start = shell.SHAssocEnumHandlers
+    start.argtypes = [w.LPCWSTR, c.c_int, c.POINTER(ptr)]
+    start.restype = c.c_long
+    it = ptr()
+    assert start(ext, 0, c.byref(it)) == 0 and it.value
+    names = set()
+    try:
+        while True:
+            # IEnumAssocHandlers::Next, one IAssocHandler per iteration
+            item, count = ptr(), w.ULONG()
+            status = method(it, 3, w.ULONG, c.POINTER(ptr), c.POINTER(w.ULONG))(
+                it, 1, c.byref(item), c.byref(count))
+            if status == 1 and not count.value:
+                return names
+            assert status == 0 and count.value == 1 and item.value
+            name = ptr()
+            try:
+                # IAssocHandler::GetName returns a CoTaskMem-allocated string.
+                if method(item, 3, c.POINTER(ptr))(item, c.byref(name)) == 0 and name.value:
+                    names.add(Path(c.wstring_at(name.value)).resolve())
+            finally:
+                free(name)
+                method(item, 2)(item)
+    finally:
+        method(it, 2)(it)
+
+
 def observe(ext):
     result = []
     for field in (20, 1):  # Effective ProgID and command
@@ -152,6 +199,7 @@ def test(folder):
         assert all(p == first for p, command in defaults)
         for note in notes:
             dispatch(note, original)
+            assert candidate.resolve() not in listed(note.suffix)
         print("Two synthetic default handlers verified", flush=True)
         with ExitStack() as alternate:
             register(alternate, other, candidate)
@@ -160,6 +208,10 @@ def test(folder):
             refresh()
             assert [observe(ext) for ext in extensions] == defaults
             for note in notes:
+                handlers = listed(note.suffix)
+                print("Listed handlers: original", original.resolve() in handlers,
+                      "alternate", candidate.resolve() in handlers, flush=True)
+                assert candidate.resolve() in handlers
                 dispatch(note, candidate, other)
                 dispatch(note, original, observe(note.suffix)[0])
                 assert note.read_bytes() == content
@@ -176,6 +228,7 @@ def test(folder):
         assert [observe(ext) for ext in extensions] == defaults
         for note in notes:
             dispatch(note, original)
+            assert candidate.resolve() not in listed(note.suffix)
             assert note.read_bytes() == content
         print("Default handlers survived alternate removal", flush=True)
 
