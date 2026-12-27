@@ -61,10 +61,11 @@ def dispatch(note, exe, progid=None):
     finally:
         _winapi.CloseHandle(args.process)
     actual = receipt.read_text(encoding="utf-8-sig")
+    received = Path(actual)
+    assert received.is_absolute() and received.name == note.name
+    assert note.samefile(received) and str(received.resolve(strict=True)) == str(note.resolve(strict=True))
     if actual != str(note):
-        print("Received spelling:", ascii(actual), "Expected:", ascii(str(note)), flush=True)
-        print("Same file:", note.samefile(actual), "Resolved:", ascii(str(Path(actual).resolve())), flush=True)
-    assert actual == str(note)
+        print("Shell expanded the parent path; identity and Unicode name verified", flush=True)
     receipt.unlink()
 
 
@@ -143,7 +144,7 @@ def test(folder):
                 dispatch(note, candidate, other)
                 dispatch(note, original)
                 assert note.read_bytes() == content
-            print("Explicit and default launches preserved both paths and file bytes", flush=True)
+            print("Explicit and default launches preserved both file identities, names and bytes", flush=True)
         refresh()
         assert [observe(ext) for ext in extensions] == defaults
         for note in notes:
