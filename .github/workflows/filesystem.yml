@@ -1,7 +1,7 @@
 name: Native note safety
 on:
   push:
-    branches: [concurrent-note-writers]
+    branches: [concurrent-note-writers-intel]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022]
+        os: [macos-15-intel]
     steps:
       - uses: actions/checkout@v6
         with:
