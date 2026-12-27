@@ -1,11 +1,14 @@
 name: Native note safety
 on:
   push:
-    branches: [main]
+    branches: [native-save-restart]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  PYTHONUTF8: "1"
 
 jobs:
   native:
@@ -14,18 +17,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, windows-2022]
+        os: [macos-26, windows-2022]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: rustc -vV
       - run: cargo test --locked --lib
+      - name: Restart after an interrupted save
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then python restart.py; else python3 restart.py; fi
       - name: Exercise the Windows GNU release target
         if: runner.os == 'Windows'
         run: |
           rustup target add x86_64-pc-windows-gnu
           cargo test --locked --release --lib --target x86_64-pc-windows-gnu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python restart.py --release --target x86_64-pc-windows-gnu
       - name: Cross-compile the test harness for iOS and its simulator
         if: runner.os == 'macOS'
         run: |

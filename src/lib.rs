@@ -90,7 +90,10 @@ fn replaced_workspace_does_not_inherit_identity() {
 // The harness opens only standalone notes. A workspace or Git write must
 // fail the test instead of silently bypassing a production lock.
 #[allow(dead_code)]
-mod document;
+mod document {
+    include!("document.rs");
+    include!("restart.rs");
+}
 #[allow(dead_code)]
 mod pending_file;
 

@@ -30,6 +30,7 @@ PY
   echo "Booting $kind"
   xcrun simctl bootstatus "$udid" -b
   xcrun simctl spawn "$udid" "$binary" --test-threads=1 | tee "$RUNNER_TEMP/$kind.log"
-  grep -q 'test result: ok. 25 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/$kind.log"
+  grep -q 'test result: ok. 25 passed; 0 failed; 1 ignored;' "$RUNNER_TEMP/$kind.log"
+  python3 restart.py "$binary" --simulator "$udid"
   xcrun simctl shutdown "$udid"
 done
