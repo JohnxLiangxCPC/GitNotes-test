@@ -85,9 +85,25 @@ async function editClipboard() {
   let cuts = 0;
   let pastes = 0;
   view.contentDOM.addEventListener("cut", (e) => { if (e.isTrusted) cuts++; }, true);
+  // Capability probe only. The original editor still uses text/plain.
+  // Compare a fixed synthetic ASCII payload to WebKit's clipboard readback.
+  const type = "application/x-gitnotes-utf8";
+  const fixture = encodeURIComponent("# 測試 📝  \n\n中文 e\u0301");
+  let written = false;
+  view.contentDOM.addEventListener("cut", (event) => {
+    const data = event.clipboardData;
+    if (!event.isTrusted || !event.defaultPrevented || !data) return;
+    const raw = data.getData("text/plain").replace(/\r\n/g, "\n");
+    if (encodeURIComponent(raw) !== fixture) return;
+    data.setData(type, fixture);
+    written = true;
+  });
   view.contentDOM.addEventListener("paste", (e) => {
     if (!e.isTrusted) return;
     pastes++;
+    const exact = e.clipboardData?.getData(type) === fixture;
+    if (!written || !exact) report(written ? "failed-format-return" : "failed-format-write");
+    else report("format-verified");
     const text = e.clipboardData?.getData("text/plain").replace(/\r\n/g, "\n");
     clipboard = mismatch(text, part.replace(/\r\n/g, "\n"));
   }, true);

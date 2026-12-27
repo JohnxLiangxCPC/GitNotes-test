@@ -44,7 +44,7 @@ def clipboard_plan():
     # Move the first multiline selection after the original last line.
     text = "\ufeff\t  \r\nenda# 測試 📝  \r\n\r\n中文 e\u0301".encode()
     return [
-        ("clipboard", ["ready", "selected", "saved-1", "cut", "undone", "redone", "pasted"]),
+        ("clipboard", ["ready", "selected", "saved-1", "cut", "undone", "redone", "format-verified", "pasted"]),
         ("recover", [receipt(text)]),
     ]
 
