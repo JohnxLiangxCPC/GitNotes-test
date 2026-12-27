@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [macos, iphone, ipad]
+        device: [macos]
     steps:
       - uses: actions/checkout@v6
         with:

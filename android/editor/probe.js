@@ -54,7 +54,17 @@ async function editClipboard() {
     if (status !== "saved") report("failed-clipboard-save");
     else saves++;
   }, () => report("failed-snapshot"));
-  let prior;
+  let clipboard = "missing";
+  function mismatch(actual, expected) {
+    if (actual == null) return "missing";
+    if (actual === expected) return "exact";
+    if (actual.normalize("NFC") === expected.normalize("NFC")) return "canonical";
+    if (actual.replaceAll("\u00a0", " ") === expected) return "nbsp";
+    if (actual.trim() === expected.trim()) return "trim";
+    if (actual.replace(/\s/g, "") === expected.replace(/\s/g, "")) return "spaces";
+    if (actual.length !== expected.length) return actual.length < expected.length ? "short" : "long";
+    return "same-size";
+  }
   async function checkpoint(index, expected) {
     await until(() => saves >= index).catch((error) => {
       report("failed-save-timeout-" + index);
@@ -65,7 +75,8 @@ async function editClipboard() {
         (prior && (prior.id !== next.draft.id || prior.revision === next.draft.revision))) {
       const kind = saves !== index ? "count" : next.text !== source() ? "stored" :
         source() !== expected ? "editor" : "revision";
-      report("failed-" + kind + "-" + index);
+      const body = source() === full ? "original" : mismatch(source(), expected);
+      report("failed-" + kind + "-" + index + "-body-" + body + "-clip-" + clipboard);
       throw Error();
     }
     prior = next.draft;
@@ -73,7 +84,12 @@ async function editClipboard() {
   let cuts = 0;
   let pastes = 0;
   view.contentDOM.addEventListener("cut", (e) => { if (e.isTrusted) cuts++; }, true);
-  view.contentDOM.addEventListener("paste", (e) => { if (e.isTrusted) pastes++; }, true);
+  view.contentDOM.addEventListener("paste", (e) => {
+    if (!e.isTrusted) return;
+    pastes++;
+    const text = e.clipboardData?.getData("text/plain").replace(/\r\n/g, "\n");
+    clipboard = mismatch(text, part.replace(/\r\n/g, "\n"));
+  }, true);
   view.dispatch({ selection: { anchor: view.state.doc.length } });
   await until(() => { view.focus(); return view.hasFocus; });
   report("ready");
@@ -95,7 +111,12 @@ async function editClipboard() {
   report("undone");
   await checkpoint(4, file.bom + rest);
   view.dispatch({ selection: { anchor: view.state.doc.length } });
-  await until(() => view.hasFocus && getSelection().isCollapsed);
+  await until(() => {
+    const sel = getSelection();
+    return view.hasFocus && sel.isCollapsed && sel.anchorNode &&
+      view.contentDOM.contains(sel.anchorNode) &&
+      view.posAtDOM(sel.anchorNode, sel.anchorOffset) === view.state.doc.length;
+  });
   report("redone");
   await checkpoint(5, file.bom + rest + part);
   if (cuts !== 1 || pastes !== 1) throw Error();
