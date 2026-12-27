@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-from run import ROOT, TEXT, receipt, require, scenarios, verify
+from run import ROOT, TEXT, clipboard_plan, receipt, require, scenarios, verify
 
 
 def prepare(folder, source):
@@ -67,7 +67,7 @@ def windows_plan(merge_stall, ime):
     ]
 
 
-def run(source, merge_stall=False, ime=False):
+def run(source, merge_stall=False, ime=False, clipboard=False):
     import _winapi
 
     with TemporaryDirectory() as temp:
@@ -83,7 +83,8 @@ def run(source, merge_stall=False, ime=False):
         pids = set()
         versions = set()
         browsers = []
-        for number, (mode, events) in enumerate(windows_plan(merge_stall, ime), 1):
+        plan = clipboard_plan() if clipboard else windows_plan(merge_stall, ime)
+        for number, (mode, events) in enumerate(plan, 1):
             report = folder / f"events-{number}.json"
             expected = ["windows", *events]
             with subprocess.Popen([binary, folder, mode, report]) as process:
@@ -128,5 +129,9 @@ if __name__ == "__main__":
     parser.add_argument("assets", type=Path)
     parser.add_argument("--merge-stall", action="store_true", help="Interrupt the second merge save and block reads")
     parser.add_argument("--ime", action="store_true", help="Check interrupted, cancelled and committed input")
+    parser.add_argument("--disposable-clipboard", action="store_true",
+                        help="Run only cut/undo/redo/paste and recovery on a disposable host")
     args = parser.parse_args()
-    run(args.assets.resolve(), args.merge_stall, args.ime)
+    if args.disposable_clipboard and (args.merge_stall or args.ime):
+        parser.error("Use a separate profile for clipboard checks")
+    run(args.assets.resolve(), args.merge_stall, args.ime, args.disposable_clipboard)

@@ -40,6 +40,15 @@ STALL = EDIT + ["body-queued", "quota-denied", "rollback-verified", "stopped-lis
                 "retained-list", "stopped-body", "retained-body", "memory-loaded", "saved-2"]
 
 
+def clipboard_plan():
+    # Move the first multiline selection after the original last line.
+    text = "\ufeff\t  \r\nenda# 測試 📝  \r\n\r\n中文 e\u0301".encode()
+    return [
+        ("clipboard", ["ready", "selected", "saved-1", "cut", "undone", "redone", "pasted"]),
+        ("recover", [receipt(text)]),
+    ]
+
+
 def scenarios(merge_stall):
     return [("merge-stall", STALL) if merge_stall and mode == "merge" else (mode, events)
             for mode, events in PLAN]

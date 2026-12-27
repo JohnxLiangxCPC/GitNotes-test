@@ -73,6 +73,26 @@ sealed class Probe : Form
             JsonSerializer.Serialize(new { text, selectionStart = text.Length, selectionEnd = text.Length }));
     }
 
+    // Exercise WebView2's own edit commands, without sending global keystrokes.
+    private static async Task ClipboardAsync(CoreWebView2 core, string step)
+    {
+        var key = step switch
+        {
+            "saved-1" => "X",
+            "cut" => "Z",
+            "undone" => "Y",
+            "redone" => "V",
+            _ => null
+        };
+        if (key is null) return;
+        foreach (var type in new[] { "rawKeyDown", "keyUp" })
+        {
+            await core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                JsonSerializer.Serialize(new { type, modifiers = 2, key = key.ToLowerInvariant(),
+                    code = "Key" + key, windowsVirtualKeyCode = (int)key[0] }));
+        }
+    }
+
     private async Task StartAsync()
     {
         Mark("windows");
@@ -92,11 +112,15 @@ sealed class Probe : Form
             if (!e.Source.StartsWith(Origin + "index.html")) throw new InvalidDataException();
             var step = e.TryGetWebMessageAsString();
             Mark(step);
-            try { await ComposeAsync(core, step); }
+            try
+            {
+                if (mode == "clipboard") await ClipboardAsync(core, step);
+                else await ComposeAsync(core, step);
+            }
             catch (Exception ex)
             {
                 Console.Error.WriteLine(ex.GetType().Name);
-                Mark("failed-composition");
+                Mark(mode == "clipboard" ? "failed-clipboard" : "failed-composition");
             }
         };
         var driver = File.ReadAllText(Path.Combine(folder, "driver.js"));
