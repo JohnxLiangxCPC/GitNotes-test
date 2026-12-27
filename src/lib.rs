@@ -117,3 +117,41 @@ mod workspace {
 mod windows;
 
 mod race;
+
+#[test]
+fn both_checks_start_at_offset_zero_even_on_identical_metadata() {
+    use std::cell::Cell;
+    use std::io::{ErrorKind, Seek};
+    let dir = tempfile::tempdir().unwrap();
+    let stage = pending_file::PendingFile::new_in(dir.path()).unwrap();
+    let input = "驗證🔒".repeat(4097).into_bytes();
+    fs::write(stage.path(), &input).unwrap();
+    let step = Cell::new(0);
+    let result = stage.verify_with(
+        |mut reader| {
+            assert_eq!(reader.stream_position()?, 0);
+            let mut actual = Vec::new();
+            reader.read_to_end(&mut actual)?;
+            assert_eq!(actual, input);
+            match step.get() {
+                0 => {
+                    step.set(1);
+                    Ok(true)
+                }
+                2 => {
+                    step.set(3);
+                    Ok(false)
+                }
+                _ => panic!("comparison in the wrong order"),
+            }
+        },
+        || {
+            assert_eq!(step.replace(2), 1);
+            Ok(())
+        },
+    );
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::InvalidData);
+    assert_eq!(step.get(), 3);
+    drop(stage);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}

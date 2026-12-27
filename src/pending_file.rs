@@ -122,17 +122,13 @@ impl PendingFile {
         }
         check_target()?;
         self.verify()?;
-        if Stamp::file(staged.metadata()?) != Some(stamp) {
+        if Stamp::file(staged.metadata()?).as_ref() != Some(&stamp) {
             return Err(changed());
         }
-        // Windows metadata has no Unix change time. A second writer can
-        // preserve the length and restore mtime while the target is checked.
-        #[cfg(windows)]
-        {
-            staged.rewind()?;
-            if !matches(staged)? {
-                return Err(changed());
-            }
+        // Require the second comparison even on a coarse Unix clock.
+        staged.rewind()?;
+        if !matches(staged)? || Stamp::file(staged.metadata()?) != Some(stamp) {
+            return Err(changed());
         }
         Ok(())
     }
