@@ -74,7 +74,8 @@ for step in range(1, 4):
     assert 'Status: ok' in start, start
     wait_ready(step)
     pid, uid = map(int, cat(f'process{step}').split())
-    assert pid not in pids and processes() == [pid]
+    running = processes()
+    assert pid not in pids and running == [pid], (pid, running)
     assert uid >= 10000 and uid == int(shell('run-as', package, 'id', '-u'))
     pids.append(pid)
     uids.add(uid)

@@ -8,11 +8,17 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 
 public final class Probe extends Activity {
+    // Android may recreate the Activity while the worker is still saving.
+    // onCreate runs on the main thread. Only a new process can start a new phase.
+    private static int started;
     private static native void exercise(int phase);
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         final int phase = getIntent().getIntExtra("phase", 0);
         if (phase < 1 || phase > 3 || Process.myUid() < 10000) throw new IllegalStateException();
+        if (started == phase) return;
+        if (started != 0) throw new IllegalStateException("missing force-stop");
+        started = phase;
         new Thread(() -> {
             try {
                 File root = getFilesDir();
