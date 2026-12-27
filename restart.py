@@ -78,3 +78,6 @@ if __name__ == "__main__":
         args.binary = paths[0]
     for stage in ("partial", "synced", "published"):
         check(args.binary.resolve(strict=True), args.simulator, stage)
+    from race import check_writers
+    for case in ("native", "inplace", "replace", "readonly"):
+        check_writers(args.binary.resolve(strict=True), args.simulator, case)

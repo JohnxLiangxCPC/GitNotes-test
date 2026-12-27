@@ -1,7 +1,7 @@
 name: Native note safety
 on:
   push:
-    branches: [native-save-restart]
+    branches: [concurrent-note-writers]
   workflow_dispatch:
 
 permissions:
@@ -44,5 +44,5 @@ jobs:
       - name: Run filesystem checks on iPhone and iPad simulators
         if: runner.os == 'macOS'
         env:
-          IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+          IPHONEOS_DEPLOYMENT_TARGET: "15.4"
         run: bash run-simulators.sh

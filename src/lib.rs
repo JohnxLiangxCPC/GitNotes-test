@@ -115,3 +115,5 @@ mod workspace {
 
 #[cfg(windows)]
 mod windows;
+
+mod race;
