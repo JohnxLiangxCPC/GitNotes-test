@@ -33,7 +33,9 @@ def wait_for_system(adb, focus):
         return False
     point = wait_button(adb("shell", "uiautomator", "dump", "/dev/tty"))
     if not point:
-        raise RuntimeError("Cannot verify the Android system Wait button")
+        # A transient system dialog can vanish during the hierarchy dump.
+        # Leave the screen untouched. The bounded focus loop checks again.
+        return False
     state = adb("shell", "dumpsys", "window", "displays")
     if re.findall(r"^\s*mCurrentFocus=(.+)$", state, re.MULTILINE) != focus:
         return False
