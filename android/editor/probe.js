@@ -442,7 +442,10 @@ async function inspect() {
   const bar = document.createElement("div");
   bar.innerHTML = '<button aria-label="Open">O</button> <button disabled>Save</button> ' +
     '<label><input type="checkbox">Auto</label> <span>sample.md</span>' +
-    '<span role="status" aria-label="state">測試中</span>';
+    '<span role="group" aria-label="state"><span role="status">測試中</span></span>' +
+    '<div><input type="checkbox" id="separate"><label for="separate">Option</label></div>' +
+    '<div role="group" aria-label="Disabled"><label><input type="checkbox" id="explicit">Toggle</label></div>' +
+    '<div><input type="checkbox" aria-label="Basic" id="basic"></div>';
   container.before(bar);
   const view = createEditor(container, () => {}, "");
   const box = bar.querySelector("input");
@@ -455,6 +458,14 @@ async function inspect() {
     const value = ["樣本421abc", "樣本421abc🌱", "樣本421abc🌱", "樣本421abc🌱"][phase++];
     view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: value}});
     box.checked = phase === 2 || phase === 3;
+    for (const id of ["separate", "explicit", "basic"]) {
+      const extra = bar.querySelector("#" + id);
+      extra.checked = box.checked;
+      if (id === "explicit") {
+        extra.setAttribute("aria-checked", String(box.checked));
+        extra.closest("div").setAttribute("aria-label", box.checked ? "Enabled" : "Disabled");
+      }
+    }
     notice.textContent = box.checked ? "測試中" : "完成";
     if (phase === 3) bar.querySelector("button").focus();
     else view.focus();

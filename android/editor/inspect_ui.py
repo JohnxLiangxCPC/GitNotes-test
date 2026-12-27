@@ -9,7 +9,8 @@ def category(text):
     if text is None:
         return "absent"
     for tag, value in [
-        ("lf", "\n"), ("space", " "), ("nbsp", "\u00a0"), ("state", "state"), ("done", "完成"),
+        ("separate", "Option"), ("explicit", "Toggle"), ("basic", "Basic"),
+        ("on-state", "Enabled"), ("off-state", "Disabled"), ("lf", "\n"), ("space", " "), ("nbsp", "\u00a0"), ("state", "state"), ("done", "完成"),
         ("zwsp", "\u200b"), ("object", "\ufffc"), ("empty", ""), ("editor-label", "Markdown 原始碼"), ("open", "Open"), ("glyph", "O"),
         ("save", "Save"), ("auto", "Auto"), ("filename", "sample.md"), ("status", "測試中"),
         ("bmp", "樣本421abc"), ("emoji", "樣本421abc🌱"), ("dots", "樣本421abc.."),
