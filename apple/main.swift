@@ -81,18 +81,49 @@ import AppKit
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) { mark("failed-provisional") }
 
+    #if os(iOS)
+    private func activeEditor(_ view: UIView) -> UIView? {
+        if view.isFirstResponder { return view }
+        for child in view.subviews {
+            if let active = activeEditor(child) { return active }
+        }
+        return nil
+    }
+
+    // WebKit's selection notification to UIKit may follow the JS checkpoint.
+    // Poll eligibility, but dispatch at most once to the focused WebView.
+    private func sendWhenReady(_ action: Selector, in view: WKWebView, remaining: Int) {
+        let active = activeEditor(view)
+        let target = active?.target(forAction: action, withSender: nil) as? UIView
+        if view.window?.isKeyWindow == true, let target = target,
+           target === view || target.isDescendant(of: view) {
+            if !UIApplication.shared.sendAction(action, to: target, from: nil, for: nil) {
+                mark("failed-action")
+            }
+            return
+        }
+        guard remaining > 0 else {
+            mark(view.window?.isKeyWindow != true ? "failed-window" :
+                 active == nil ? "failed-responder" : "failed-edit-target")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            self.sendWhenReady(action, in: view, remaining: remaining - 1)
+        }
+    }
+    #endif
+
     // Never target a different window or synthesize system-wide keys.
     private func clipboard(_ step: String, in view: WKWebView) {
         guard step == "saved-1" || step == "redone" else { return }
         let action = NSSelectorFromString(step == "saved-1" ? "cut:" : "paste:")
         #if os(iOS)
-        let sent = view.window?.isKeyWindow == true &&
-            UIApplication.shared.sendAction(action, to: nil, from: view, for: nil)
+        sendWhenReady(action, in: view, remaining: 60)
         #else
         let sent = view.window?.isKeyWindow == true &&
             NSApp.sendAction(action, to: nil, from: view)
-        #endif
         if !sent { mark("failed-action-" + step) }
+        #endif
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
