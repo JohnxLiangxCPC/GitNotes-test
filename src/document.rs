@@ -320,6 +320,30 @@ impl Document {
         Ok(())
     }
 
+    // Two independent editors can both finish comparing the same old file.
+    // Serialize publication on that file, then recheck which file the name
+    // still refers to. Use a separate open so closing this handle releases
+    // the lock even if a background disk check retains the original.
+    fn lock_publication(&self) -> io::Result<Handle> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.path)?;
+        let guard = Handle::from_file(file)?;
+        if guard != self.original.identity {
+            return Err(io::Error::other("儲存時原檔已被替換"));
+        }
+        guard.as_file().try_lock().map_err(|error| match error {
+            fs::TryLockError::WouldBlock => io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "其他程式正在儲存這篇筆記，請稍後重試或另存副本",
+            ),
+            fs::TryLockError::Error(error) => error,
+        })?;
+        self.ensure_file()?;
+        Ok(guard)
+    }
+
     fn publish_save(
         &mut self,
         temp: PendingFile,
@@ -332,6 +356,7 @@ impl Document {
             check()?;
             self.verify_save_target(&permissions)
         })?;
+        let _guard = self.lock_publication()?;
         temp.as_file().set_permissions(permissions)?;
         // Capture identity before publication so no fallible reopen follows a save.
         let replacement = Handle::from_file(temp.as_file().try_clone()?)?;
@@ -350,6 +375,58 @@ impl Document {
 mod tests {
     use super::*;
     use crate::read_note;
+
+    #[test]
+    fn simultaneous_saves_cannot_both_publish() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("競寫.md");
+        for _ in 0..8 {
+            fs::write(&path, "original").unwrap();
+            let first = Document::open(&path).unwrap();
+            let second = Document::open(&path).unwrap();
+            let ready = std::sync::Barrier::new(2);
+            let write = |mut doc: Document, text: &str| {
+                let result = doc.save_checked(0, 1, text.to_owned(), || {
+                    ready.wait();
+                    Ok(())
+                });
+                assert_eq!(doc.wrote_at(1), result.is_ok());
+                result.is_ok()
+            };
+            let (a, b) = std::thread::scope(|scope| {
+                let child = scope.spawn(|| write(first, "甲"));
+                let b = write(second, "乙");
+                (child.join().unwrap(), b)
+            });
+            assert_ne!(a, b, "exactly one writer must succeed");
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                if a { "甲" } else { "乙" }
+            );
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn busy_publication_preserves_revision_and_allows_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.md");
+        fs::write(&path, "original").unwrap();
+        let first = Document::open(&path).unwrap();
+        let _reading = first.disk_check();
+        let mut second = Document::open(&path).unwrap();
+        let guard = first.lock_publication().unwrap();
+        assert!(second.save(0, 1, "retry".into()).is_err());
+        assert!(!second.wrote_at(1));
+        assert_eq!(second.text(), "original");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        drop(guard);
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        second.save(0, 1, "retry".into()).unwrap();
+        assert!(second.wrote_at(1));
+        assert_eq!(fs::read(&path).unwrap(), b"retry");
+        assert!(first.lock_publication().is_err());
+    }
 
     #[test]
     fn partial_write_on_full_disk_leaves_original_and_revision_retryable() {
