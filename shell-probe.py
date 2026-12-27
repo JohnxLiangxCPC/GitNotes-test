@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import os
 from pathlib import Path
 import platform
+import time
 from subprocess import run
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -54,12 +55,22 @@ def dispatch(note, exe, progid=None):
     if not launch(c.byref(args)):
         raise c.WinError(c.get_last_error())
     import _winapi
-    assert args.process
-    try:
-        assert _winapi.WaitForSingleObject(args.process, 15000) == 0
-        assert _winapi.GetExitCodeProcess(args.process) == 0
-    finally:
-        _winapi.CloseHandle(args.process)
+    # A shell broker may return success without a process handle. Require a
+    # new receipt even then. The caller removes it after every check.
+    if args.process:
+        try:
+            assert _winapi.WaitForSingleObject(args.process, 15000) == 0
+            assert _winapi.GetExitCodeProcess(args.process) == 0
+        finally:
+            _winapi.CloseHandle(args.process)
+    else:
+        print("No process handle, checking independent receipt", flush=True)
+        for _ in range(100):
+            if receipt.is_file() and receipt.stat().st_size > 0:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("Missing receipt for " + ("explicit" if progid else "default") + " launch")
     actual = receipt.read_text(encoding="utf-8-sig")
     received = Path(actual)
     assert received.is_absolute() and received.name == note.name
