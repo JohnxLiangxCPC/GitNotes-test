@@ -60,8 +60,9 @@ final class PickerTests: XCTestCase {
         continueAfterFailure = false
         // Initialize the shared fixture even if Xcode has cloned the simulator.
         let source = XCUIApplication(bundleIdentifier: "org.example.NoteSource")
+        source.launchArguments = ["--seed"]
         source.launch()
-        XCTAssertTrue(source.staticTexts["Disposable note source"].waitForExistence(timeout: 30))
+        XCTAssertTrue(source.staticTexts["Note created"].waitForExistence(timeout: 30))
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let button = app.buttons["Import"]
@@ -86,5 +87,12 @@ final class PickerTests: XCTestCase {
         waitForExpectations(timeout: 20)
         print("PICKER_RESULT \(status.label)")
         XCTAssertTrue(["Read 0 tmp", "Read 0 Inbox"].contains(status.label))
+
+        // A second process may only read, never recreate, the original.
+        source.terminate()
+        source.launchArguments = []
+        source.launch()
+        XCTAssertTrue(source.staticTexts["Source intact"].waitForExistence(timeout: 30))
+        print("SOURCE_REOPENED")
     }
 }

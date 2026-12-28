@@ -31,16 +31,11 @@ for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
 done
 echo "Source app shares its own Documents"
 xcrun simctl install "$udid" "$source_app"
-xcrun simctl launch "$udid" org.example.NoteSource
+printf '\xef\xbb\xbf# 中文 📝  \r\n第二行\r\n' > "$RUNNER_TEMP/expected.md"
+"${build[@]}" test-without-building
+# Resolve the current container after XCTest, not a path cached at installation.
 root="$(xcrun simctl get_app_container "$udid" org.example.NoteSource data)"
 note="$root/Documents/PickerSeed.md"
-for n in {1..45}; do
-    [[ -f "$note" ]] && break
-    sleep 1
-done
-printf '\xef\xbb\xbf# 中文 📝  \r\n第二行\r\n' > "$RUNNER_TEMP/expected.md"
 cmp "$note" "$RUNNER_TEMP/expected.md"
 shasum -a 256 "$note" | cut -d' ' -f1
-"${build[@]}" test-without-building
-cmp "$note" "$RUNNER_TEMP/expected.md"
 echo "SOURCE_INTACT $1"
