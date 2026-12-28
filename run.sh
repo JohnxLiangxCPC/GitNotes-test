@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+xcodebuild -version
+command -v xcodegen >/dev/null || brew install xcodegen
+rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+export IPHONEOS_DEPLOYMENT_TARGET=15.4
+cargo test --locked --lib
+cargo build --locked --target aarch64-apple-ios
+cargo build --locked --target aarch64-apple-ios-sim
+xcodegen generate
+udid=$(xcrun simctl list devices available -j | python3 -c '
+import sys,json
+devices=json.load(sys.stdin)["devices"]
+choices=[(tuple(map(int, k.split("iOS-")[1].split("-"))), d)
+         for k,v in devices.items() if ".iOS-" in k
+         for d in v if d["name"].startswith(sys.argv[1]) and d["state"]=="Shutdown"]
+runtime,device=max(choices, key=lambda a:a[0])
+print(device["name"],runtime,file=sys.stderr)
+print(device["udid"])' "$1")
+xcrun simctl boot "$udid"
+trap 'xcrun simctl shutdown "$udid" || true' EXIT
+xcrun simctl bootstatus "$udid" -b
+build=(xcodebuild -project ImportCheck.xcodeproj -scheme ImportCheck -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$RUNNER_TEMP/build" -parallel-testing-enabled NO)
+"${build[@]}" build-for-testing -quiet
+source_app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/NoteSource.app"
+xcrun simctl install "$udid" "$source_app"
+xcrun simctl launch "$udid" org.example.NoteSource
+root="$(xcrun simctl get_app_container "$udid" org.example.NoteSource data)"
+note="$root/Documents/PickerSeed.md"
+for n in {1..45}; do
+    [[ -f "$note" ]] && break
+    sleep 1
+done
+printf '\xef\xbb\xbf# 中文 📝  \r\n第二行\r\n' > "$RUNNER_TEMP/expected.md"
+cmp "$note" "$RUNNER_TEMP/expected.md"
+shasum -a 256 "$note" | cut -d' ' -f1
+"${build[@]}" test-without-building
+cmp "$note" "$RUNNER_TEMP/expected.md"
+echo "SOURCE_INTACT $1"

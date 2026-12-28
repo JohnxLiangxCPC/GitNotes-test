@@ -1,0 +1,20 @@
+name: Test iOS Markdown import
+on:
+  push:
+    branches: [verify-ios-document-import]
+permissions:
+  contents: read
+jobs:
+  picker:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    runs-on: macos-26
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Select a note from the other application's shared directory
+        run: bash run.sh "${{ matrix.device }}"

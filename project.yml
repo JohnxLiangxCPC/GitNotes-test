@@ -1,0 +1,50 @@
+name: ImportCheck
+options:
+  deploymentTarget:
+    iOS: "15.4"
+settings:
+  base:
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    IPHONEOS_DEPLOYMENT_TARGET: "15.4"
+targets:
+  NoteSource:
+    type: application
+    platform: iOS
+    sources: [Source]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.NoteSource
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+  Picker:
+    type: application
+    platform: iOS
+    sources: [Picker]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.Picker
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: NO
+        SWIFT_OBJC_BRIDGING_HEADER: Picker/Bridge.h
+        OTHER_LDFLAGS: "$(inherited) $(SRCROOT)/target/aarch64-apple-ios-sim/debug/libpicker_check.a"
+  Checks:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Checks]
+    dependencies:
+      - target: Picker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.Checks
+        TEST_TARGET_NAME: Picker
+schemes:
+  ImportCheck:
+    build:
+      targets:
+        NoteSource: all
+        Picker: all
+        Checks: [test]
+    test:
+      targets: [Checks]
