@@ -34,7 +34,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.Picker
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: NO
         SWIFT_OBJC_BRIDGING_HEADER: Picker/Bridge.h
-        OTHER_LDFLAGS: "$(inherited) $(SRCROOT)/target/aarch64-apple-ios-sim/debug/libpicker_check.a"
+        OTHER_LDFLAGS: "$(inherited) $(SRCROOT)/target/libpicker_check.a"
   Checks:
     type: bundle.ui-testing
     platform: iOS

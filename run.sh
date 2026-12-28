@@ -2,11 +2,18 @@
 set -euo pipefail
 xcodebuild -version
 command -v xcodegen >/dev/null || brew install xcodegen
-rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+case "$(uname -m)" in
+    arm64) target=aarch64-apple-ios-sim ;;
+    x86_64) target=x86_64-apple-ios ;;
+    *) exit 1 ;;
+esac
+echo "Simulator Rust target $target"
+rustup target add "$target" aarch64-apple-ios
 export IPHONEOS_DEPLOYMENT_TARGET=15.4
 cargo test --locked --lib
 cargo build --locked --target aarch64-apple-ios
-cargo build --locked --target aarch64-apple-ios-sim
+cargo build --locked --target "$target"
+cp "target/$target/debug/libpicker_check.a" target/libpicker_check.a
 xcodegen generate
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
 echo "Simulator SDK $sdk"
