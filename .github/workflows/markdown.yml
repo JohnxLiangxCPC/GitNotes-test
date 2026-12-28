@@ -6,11 +6,15 @@ permissions:
   contents: read
 jobs:
   apple:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: sw_vers && xcrun swiftc --version
+      - run: uname -m && sw_vers && xcrun swiftc --version
       - run: python3 -I check.py

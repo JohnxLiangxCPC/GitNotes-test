@@ -14,12 +14,14 @@ def command(*args):
     run(args, timeout=90, check=True)
 
 
-def test(work):
+def test(work, *, reverse=False):
     print("Location", work.parent.name == "Applications", "normal foreground app", flush=True)
     query = work / "inspect"
     command("xcrun", "swiftc", "probe.swift", "-o", query)
     app = work / "Markdown Test.app"
     notes = [work / ("日記 A & B (一) % # 😀." + ext) for ext in ("md", "markdown")]
+    if reverse:
+        notes.reverse()
     content = "# 海風\r\n😀  \r\n".encode("utf-8-sig")
     for note in notes:
         note.write_bytes(content)
@@ -69,7 +71,7 @@ def test(work):
             print("PASS", note.suffix, "cold" if i == 1 else "warm same process", "identity, name and bytes", flush=True)
         assert all(item["listed"] and item["type"] == "net.daringfireball.markdown" and item["plain"]
                    for item in current)
-        assert all(not original["default"] or original["default"] == item["default"]
+        assert all(original["default"] == item["default"]
                    for original, item in zip(before, current))
     finally:
         command(register, "-u", app)
@@ -78,11 +80,6 @@ def test(work):
 if __name__ == "__main__":
     applications = Path.home() / "Applications"
     applications.mkdir(exist_ok=True)
-    # Inspect the temporary copy first, then the user Applications location.
-    try:
-        with TemporaryDirectory(prefix="Open 中文 ") as root:
-            test(Path(root).resolve())
-    except AssertionError:
-        print("Temporary location verification failed, comparing the installed location", flush=True)
-    with TemporaryDirectory(prefix="Open 中文 ", dir=applications) as root:
-        test(Path(root).resolve())
+    for reverse in (False, True):
+        with TemporaryDirectory(prefix="Open 中文 ", dir=applications) as root:
+            test(Path(root).resolve(), reverse=reverse)
