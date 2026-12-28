@@ -8,15 +8,18 @@ cargo test --locked --lib
 cargo build --locked --target aarch64-apple-ios
 cargo build --locked --target aarch64-apple-ios-sim
 xcodegen generate
+sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+echo "Simulator SDK $sdk"
 udid=$(xcrun simctl list devices available -j | python3 -c '
 import sys,json
 devices=json.load(sys.stdin)["devices"]
 choices=[(tuple(map(int, k.split("iOS-")[1].split("-"))), d)
          for k,v in devices.items() if ".iOS-" in k
          for d in v if d["name"].startswith(sys.argv[1]) and d["state"]=="Shutdown"]
-runtime,device=max(choices, key=lambda a:a[0])
+sdk = tuple(map(int,sys.argv[2].split(".")))
+runtime,device=max((pair for pair in choices if pair[0][:2] <= sdk[:2]), key=lambda a:a[0])
 print(device["name"],runtime,file=sys.stderr)
-print(device["udid"])' "$1")
+print(device["udid"])' "$1" "$sdk")
 xcrun simctl boot "$udid"
 trap 'xcrun simctl shutdown "$udid" || true' EXIT
 xcrun simctl bootstatus "$udid" -b
