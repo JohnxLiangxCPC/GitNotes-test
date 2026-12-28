@@ -113,6 +113,42 @@ import AppKit
     }
     #endif
 
+    // Act only on this temporary app's focused WebKit input. Wait for
+    // responder registration, but never repeat an input after dispatch.
+    private func compose(_ step: String, in view: WKWebView, attempts: Int = 50) {
+        guard ["begin-mark", "replace-mark", "commit-mark", "append-emoji"].contains(step) else { return }
+        let text = step == "begin-mark" ? "zh" : "中文"
+        let selection = NSRange(location: text.utf16.count, length: 0)
+        if view.window?.isKeyWindow == true {
+            #if os(iOS)
+            if let client = activeEditor(view) as? UITextInput {
+                switch step {
+                case "append-emoji": client.insertText("📝")
+                case "commit-mark": client.unmarkText()
+                default: client.setMarkedText(text, selectedRange: selection)
+                }
+                return
+            }
+            #else
+            if let focused = view.window?.firstResponder as? NSView,
+               focused === view || focused.isDescendant(of: view),
+               let client = focused as? NSTextInputClient {
+                let current = NSRange(location: NSNotFound, length: 0)
+                switch step {
+                case "append-emoji": client.insertText("📝", replacementRange: current)
+                case "commit-mark": client.unmarkText()
+                default: client.setMarkedText(text, selectedRange: selection, replacementRange: current)
+                }
+                return
+            }
+            #endif
+        }
+        if attempts == 0 { mark("failed-input-client"); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            self.compose(step, in: view, attempts: attempts - 1)
+        }
+    }
+
     // Never target a different window or synthesize system-wide keys.
     private func clipboard(_ step: String, in view: WKWebView) {
         guard step == "saved-1" || step == "redone" else { return }
@@ -156,6 +192,7 @@ import AppKit
             mark("recovered-\(body.count)-\(sha)")
         } else {
             mark(text)
+            if mode == "marked", let view = message.webView { compose(text, in: view) }
             if mode == "clipboard", let view = message.webView {
                 clipboard(text, in: view)
             }

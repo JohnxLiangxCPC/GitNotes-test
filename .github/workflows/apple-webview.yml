@@ -1,7 +1,7 @@
-name: Apple clipboard transport control
+name: Apple native composition and draft recovery
 on:
   push:
-    branches: [apple-transport-control]
+    branches: [apple-marked-input]
     paths:
       - 'android/editor/**'
       - 'apple/**'
@@ -24,4 +24,4 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
-          python3 apple/run.py ${{ matrix.device }} android/editor --disposable-clipboard --transport-control
+          python3 apple/run.py ${{ matrix.device }} android/editor --marked

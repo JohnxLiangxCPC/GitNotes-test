@@ -119,6 +119,10 @@ run().catch((error) => {
     if transport:
         require("distinct-formats" in js, "Expected transport fixture")
         js = "globalThis.transportControl = true;\n" + js
+    entry = '    case "#resume":'
+    require(js.count(entry) == 1, "Unknown scenario dispatch")
+    js = js.replace(entry, '    case "#marked": return markedInput();\n' + entry)
+    js += "\n" + (ROOT / "marked.js").read_text()
     (dest / "probe.js").write_text(js)
     for name in ("editor.js", "probe.js", "driver.js"):
         print(name, sha256((dest / name).read_bytes()).hexdigest(), flush=True)
@@ -214,13 +218,17 @@ def verify(data, pid, mode, expected):
     return events == expected
 
 
-def run(device, source, merge_stall=False, clipboard=False, transport=False):
+def run(device, source, merge_stall=False, clipboard=False, transport=False, marked=False):
     identifier = "dev.gitnotes.test.wkview.a" + token_hex(8)
     with TemporaryDirectory() as tmp:
         app, binary = build(Path(tmp), source.resolve(), device, identifier, transport)
         with installed(device, identifier, app) as (udid, directory):
             pids = set()
             plan = clipboard_plan() if clipboard else scenarios(merge_stall)
+            if marked:
+                expected = TEXT.removesuffix(b"ab") + "中文📝".encode()
+                plan = [("marked", ["begin-mark", "replace-mark", "commit-mark", "append-emoji",
+                                    "saved-composition"]), ("recover", [receipt(expected)])]
             if transport:
                 print("Transport control: composed plain text and separate decomposed marker", flush=True)
                 plan = transport_plan()
@@ -256,9 +264,12 @@ if __name__ == "__main__":
                         help="Run only cut/undo/redo/paste and recovery on a disposable host")
     parser.add_argument("--transport-control", action="store_true",
                         help="Require distinct native clipboard representations and reopen the plain text")
+    parser.add_argument("--marked", action="store_true", help="Drive native marked text then reopen the draft")
     args = parser.parse_args()
+    if args.marked and (args.disposable_clipboard or args.merge_stall):
+        parser.error("Run marked input separately")
     if args.transport_control and not args.disposable_clipboard:
         parser.error("The control requires --disposable-clipboard")
     if args.disposable_clipboard and args.merge_stall:
         parser.error("Use a separate profile for clipboard checks")
-    run(args.device, args.assets, args.merge_stall, args.disposable_clipboard, args.transport_control)
+    run(args.device, args.assets, args.merge_stall, args.disposable_clipboard, args.transport_control, args.marked)
