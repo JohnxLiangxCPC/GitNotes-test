@@ -1,12 +1,12 @@
 name: Apple staging permissions
 on:
   push:
-    branches: [verify-ios-staging-permissions]
+    branches: [verify-intel-staging-permissions]
 permissions:
   contents: read
 jobs:
   permission:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
