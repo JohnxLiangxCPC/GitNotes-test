@@ -1,7 +1,7 @@
 name: Android locked note checks
 on:
   push:
-    branches: [verify-stage-blocks]
+    branches: [verify-stage-install]
 permissions:
   contents: read
 jobs:

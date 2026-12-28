@@ -63,6 +63,9 @@ done
 [[ "$("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" = "$api" ]]
 "${device[@]}" shell input keyevent 82
 if ! python3 android/run.py "$api" "$RUNNER_TEMP/probe.apk"; then
+  if [[ "$api" = 36 ]]; then
+    timeout 15 "${device[@]}" shell dumpsys activity exit-info dev.note.storageprobe | head -50 || true
+  fi
   "${device[@]}" logcat -d -s AndroidRuntime:E libc:F DEBUG:F | tail -60
   exit 1
 fi

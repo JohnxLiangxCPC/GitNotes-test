@@ -87,7 +87,7 @@ assert shell('getprop', 'ro.product.cpu.abi') == 'x86_64'
 pagesize = int(shell('getconf', 'PAGE_SIZE')) if api == 36 else None
 print(f'Android getconf PAGE_SIZE={pagesize}', flush=True)
 assert api == 24 or pagesize == 16384
-assert b'Success' in adb('install', str(apk))
+assert b'Success' in adb('install', '--no-incremental', str(apk))
 installed = shell('pm', 'path', package)
 assert re.fullmatch(r'package:/data/app/[A-Za-z0-9~_./+=-]+/base\.apk', installed), installed
 assert adb('shell', '-T', 'cat', installed.removeprefix('package:')) == apk.read_bytes()
