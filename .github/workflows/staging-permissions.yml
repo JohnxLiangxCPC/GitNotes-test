@@ -1,25 +1,20 @@
-name: Staging permission and retry
+name: Apple staging permissions
 on:
   push:
-    branches: [verify-staging-permissions]
+    branches: [verify-ios-staging-permissions]
 permissions:
   contents: read
 jobs:
   permission:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, macos-26]
+    runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: rustc -vV
       - run: cargo test --locked --lib denied_staging_preserves_original_and_allows_retry
-      - name: Windows GNU release
-        if: runner.os == 'Windows'
-        run: |
-          rustup target add x86_64-pc-windows-gnu
-          cargo test --locked --release --lib --target x86_64-pc-windows-gnu denied_staging_preserves_original_and_allows_retry
+      - name: Verify denial and retry on iPhone and iPad simulators
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "15.4"
+        run: bash run-simulators.sh
