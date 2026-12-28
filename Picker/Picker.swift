@@ -9,56 +9,55 @@ struct PickerCheck: App {
     }
 }
 
-struct Screen: View {
-    @State private var showing = false
-    @State private var result = "Ready"
-
-    var body: some View {
-        VStack {
-            Text(result).accessibilityIdentifier("result")
-            Button("Import") { showing = true }
-        }.fullScreenCover(isPresented: $showing) {
-            Importer { message in
-                result = message
-                showing = false
-            }
-        }
-    }
+struct Screen: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Importer { Importer() }
+    func updateUIViewController(_ controller: Importer, context: Context) {}
 }
 
-struct Importer: UIViewControllerRepresentable {
-    let done: (String) -> Void
+final class Importer: UIViewController, UIDocumentPickerDelegate {
+    private let result = UILabel()
 
-    func makeCoordinator() -> Delegate { Delegate(done) }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        result.text = "Ready"
+        result.accessibilityIdentifier = "result"
+        let button = UIButton(type: .system)
+        button.setTitle("Import", for: .normal)
+        button.addTarget(self, action: #selector(choose), for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [result, button])
+        stack.axis = .vertical
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+        ])
+    }
 
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+    @objc private func choose() {
         let filters = ["text/markdown", "text/plain", "md", "markdown", "txt"]
         let types = filters.compactMap { UTType(mimeType: $0) ?? UTType(filenameExtension: $0) }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-        picker.delegate = context.coordinator
-        return picker
+        picker.modalPresentationStyle = .fullScreen
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        present(picker, animated: true)
     }
 
-    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        result.text = "Cancelled"
+    }
 
-    final class Delegate: NSObject, UIDocumentPickerDelegate {
-        let done: (String) -> Void
-        init(_ done: @escaping (String) -> Void) { self.done = done }
-
-        func documentPickerWasCancelled(_ picker: UIDocumentPickerViewController) {
-            done("Cancelled")
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard urls.count == 1, let file = urls.first, file.isFileURL else {
+            result.text = "Unexpected selection"
+            return
         }
-
-        func documentPicker(_ picker: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            guard urls.count == 1, let file = urls.first, file.isFileURL else {
-                done("Unexpected selection")
-                return
-            }
-            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let components = file.pathComponents
-            let kind = components.contains("tmp") ? "tmp" : (components.contains("Inbox") ? "Inbox" : "other")
-            let code = file.path.withCString { f in docs.path.withCString { d in check_import(f, d) } }
-            done("Read \(code) \(kind)")
-        }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let components = file.pathComponents
+        let kind = components.contains("tmp") ? "tmp" : (components.contains("Inbox") ? "Inbox" : "other")
+        let code = file.path.withCString { f in docs.path.withCString { d in check_import(f, d) } }
+        result.text = "Read \(code) \(kind)"
     }
 }

@@ -18,7 +18,7 @@ final class PickerTests: XCTestCase {
     }
 
     private func chooseNote() {
-        for step in 0..<6 {
+        for step in 0..<9 {
             if let file = element("PickerSeed.*", timeout: step == 0 ? 5 : 2) {
                 file.tap()
                 if let open = element("Open", timeout: 2) {
@@ -36,6 +36,18 @@ final class PickerTests: XCTestCase {
                 local.tap()
             } else if let browse = element("Browse|Locations|Show Sidebar|Sidebar") {
                 browse.tap()
+            } else if step < 3 {
+                // On iPad the sidebar may be hidden in portrait.
+                let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.4))
+                let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4))
+                edge.press(forDuration: 0.05, thenDragTo: middle)
+            } else if let search = element("Search"), step < 6 {
+                search.tap()
+                let field = app.searchFields.firstMatch
+                if field.waitForExistence(timeout: 4) {
+                    field.tap()
+                    field.typeText("PickerSeed")
+                }
             } else {
                 break
             }
@@ -55,9 +67,23 @@ final class PickerTests: XCTestCase {
         let button = app.buttons["Import"]
         XCTAssertTrue(button.waitForExistence(timeout: 30))
         button.tap()
-        chooseNote()
+        let cancel = app.buttons["Cancel"].firstMatch
+        guard cancel.waitForExistence(timeout: 20) else {
+            dumpPicker()
+            XCTFail("Missing Cancel button")
+            return
+        }
+        cancel.tap()
         let status = app.staticTexts["result"]
-        XCTAssertTrue(status.waitForExistence(timeout: 20))
+        expectation(for: NSPredicate(format: "label == 'Cancelled'"), evaluatedWith: status)
+        waitForExpectations(timeout: 20)
+        XCTAssertEqual(status.label, "Cancelled")
+        print("CANCEL_VERIFIED")
+        button.tap()
+        chooseNote()
+        let read = NSPredicate(format: "label BEGINSWITH 'Read '")
+        expectation(for: read, evaluatedWith: status)
+        waitForExpectations(timeout: 20)
         print("PICKER_RESULT \(status.label)")
         XCTAssertTrue(["Read 0 tmp", "Read 0 Inbox"].contains(status.label))
     }
