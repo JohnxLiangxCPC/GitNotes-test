@@ -86,7 +86,17 @@ def assets(source, dest, transport=False):
     for name in ("index.html", "editor.js", "licenses.md"):
         shutil.copyfile(source / name, dest / name)
     shutil.copyfile(ROOT / "driver.js", dest / "driver.js")
-    # Adapt only the scenario script. Keep the app module intact.
+    # Timing control only. Change one callback in the temporary copy of
+    # the existing public fixture. Leave the baseline and probe untouched.
+    editor = dest / "editor.js"
+    original = editor.read_bytes()
+    require(sha256(original).hexdigest() == "4cea3d4e27a1c96bf44289fa8977ab480f964e0cc59a6874d0db34ee23741891",
+            "Unexpected public fixture version")
+    checkpoint = b't && e.data === "" && queueMicrotask(() => {'
+    require(original.count(checkpoint) == 1, "Unknown cancellation scheduling site")
+    control = checkpoint.replace(b'queueMicrotask', b'(callback => queueMicrotask(() => requestAnimationFrame(callback)))')
+    editor.write_bytes(original.replace(checkpoint, control))
+    print("Timing control: defer cancellation check by one frame", flush=True)
     js = (source / "probe.js").read_text()
     start = js.index("async function receipt(source) {")
     end = js.index("\n}", start)
