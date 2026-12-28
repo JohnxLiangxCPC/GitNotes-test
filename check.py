@@ -21,9 +21,12 @@ def test(work, packaged, *, reverse=False):
     notes = [work / ("日記 A & B (一) % # 😀." + ext) for ext in ("md", "markdown")]
     if reverse:
         notes.reverse()
-    content = "# 海風\r\n😀  \r\n".encode("utf-8-sig")
+    contents = {
+        ".md": "# 海風\r\n😀  \r\n".encode("utf-8-sig"),
+        ".markdown": "# 星光\n\ne\u0301 ✨\t  ".encode("utf-8"),
+    }
     for note in notes:
-        note.write_bytes(content)
+        note.write_bytes(contents[note.suffix])
 
     def observe():
         return [json.loads(check_output([query, "inspect", note, app], timeout=15)) for note in notes]
@@ -63,7 +66,7 @@ def test(work, packaged, *, reverse=False):
                     break
                 time.sleep(0.2)
             result = json.loads(receipt.read_text())
-            assert result["text"].encode() == content
+            assert result["text"].encode() == contents[note.suffix]
             print("Tauri event after Ready", result["after_ready"], "IPC channel", result["channel"], flush=True)
             if i == 2:
                 assert result["channel"] and result["after_ready"]
@@ -73,7 +76,7 @@ def test(work, packaged, *, reverse=False):
             if i == 1:
                 pid = result["pid"]
             assert pid == result["pid"]
-            assert all(n.read_bytes() == content for n in notes)
+            assert all(n.read_bytes() == contents[n.suffix] for n in notes)
             print("PASS", note.suffix, "cold" if i == 1 else "warm same process", "identity, name and bytes", flush=True)
         assert all(item["listed"] and item["type"] == "net.daringfireball.markdown" and item["plain"]
                    for item in current)
