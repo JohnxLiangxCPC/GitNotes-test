@@ -97,6 +97,10 @@ mod document {
     include!("document.rs");
     include!("restart.rs");
     include!("late.rs");
+    #[cfg(all(test, any(windows, target_os = "macos", target_os = "linux")))]
+    mod permissions {
+        include!("permissions.rs");
+    }
 }
 #[allow(dead_code)]
 mod pending_file;

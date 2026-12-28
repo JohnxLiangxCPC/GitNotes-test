@@ -14,6 +14,24 @@ pub enum DiskStatus {
     ReadOnly,
 }
 
+/// Only these document checks carry path-free, user-facing permission advice.
+#[derive(Debug)]
+pub enum WriteRestriction {
+    ReadOnly,
+    Changed,
+}
+
+impl std::fmt::Display for WriteRestriction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::ReadOnly => "唯讀檔案，請另存副本",
+            Self::Changed => "原檔權限已變更，請確認後重試或另存副本",
+        })
+    }
+}
+
+impl std::error::Error for WriteRestriction {}
+
 /// An open local document. Only the native picker supplies a path.
 pub struct Document {
     pub(crate) path: PathBuf,
@@ -233,7 +251,7 @@ impl Document {
         if permissions.readonly() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "唯讀檔案，請另存副本",
+                WriteRestriction::ReadOnly,
             ));
         }
         // Directory access alone can allow replacement of an unwritable file.
@@ -318,7 +336,7 @@ impl Document {
         if &self.writable_permissions()? != permissions {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "原檔權限已變更，請確認後重試或另存副本",
+                WriteRestriction::Changed,
             ));
         }
         Ok(())
