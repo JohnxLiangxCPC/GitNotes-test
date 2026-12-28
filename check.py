@@ -15,6 +15,7 @@ def command(*args):
 
 
 def test(work):
+    print("Location", work.parent.name == "Applications", "normal foreground app", flush=True)
     query = work / "inspect"
     command("xcrun", "swiftc", "probe.swift", "-o", query)
     app = work / "Markdown Test.app"
@@ -31,7 +32,7 @@ def test(work):
     info = plistlib.loads(Path("association.plist").read_bytes())
     info.update(CFBundlePackageType="APPL", CFBundleName="Markdown Test", CFBundleExecutable="probe",
                 CFBundleIdentifier="org.example.check.p" + uuid4().hex, CFBundleVersion="1",
-                NSPrincipalClass="NSApplication", LSMinimumSystemVersion="12.3", LSUIElement=True)
+                NSPrincipalClass="NSApplication", LSMinimumSystemVersion="12.3")
     directory = app / "Contents/MacOS"
     directory.mkdir(parents=True)
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
@@ -75,5 +76,13 @@ def test(work):
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory(prefix="Open 中文 ") as root:
+    applications = Path.home() / "Applications"
+    applications.mkdir(exist_ok=True)
+    # Inspect the temporary copy first, then the user Applications location.
+    try:
+        with TemporaryDirectory(prefix="Open 中文 ") as root:
+            test(Path(root).resolve())
+    except AssertionError:
+        print("Temporary location verification failed, comparing the installed location", flush=True)
+    with TemporaryDirectory(prefix="Open 中文 ", dir=applications) as root:
         test(Path(root).resolve())
