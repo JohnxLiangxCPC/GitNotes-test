@@ -1,7 +1,7 @@
-name: Apple native composition and draft recovery
+name: Apple native composition, cancellation and draft recovery
 on:
   push:
-    branches: [apple-marked-input]
+    branches: [apple-cancel-review]
     paths:
       - 'android/editor/**'
       - 'apple/**'

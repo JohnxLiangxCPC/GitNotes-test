@@ -59,6 +59,15 @@ def transport_plan():
     ]
 
 
+def cancellation_plan():
+    expected = TEXT.removesuffix(b"ab") + "📝".encode()
+    return [
+        ("cancelmarked", ["begin-mark", "cancel-mark", "empty-end", "append-emoji",
+                          "undo-ok", "redo-ok", "saved-after-cancel"]),
+        ("recover", [receipt(expected)]),
+    ]
+
+
 def scenarios(merge_stall):
     return [("merge-stall", STALL) if merge_stall and mode == "merge" else (mode, events)
             for mode, events in PLAN]
@@ -123,6 +132,8 @@ run().catch((error) => {
     require(js.count(entry) == 1, "Unknown scenario dispatch")
     js = js.replace(entry, '    case "#marked": return markedInput();\n' + entry)
     js += "\n" + (ROOT / "marked.js").read_text()
+    js = js.replace(entry, '    case "#cancelmarked": return cancelMarkedInput();\n' + entry)
+    js += "\n" + (ROOT / "cancel.js").read_text()
     (dest / "probe.js").write_text(js)
     for name in ("editor.js", "probe.js", "driver.js"):
         print(name, sha256((dest / name).read_bytes()).hexdigest(), flush=True)
@@ -229,6 +240,7 @@ def run(device, source, merge_stall=False, clipboard=False, transport=False, mar
                 expected = TEXT.removesuffix(b"ab") + "中文📝".encode()
                 plan = [("marked", ["begin-mark", "replace-mark", "commit-mark", "append-emoji",
                                     "saved-composition"]), ("recover", [receipt(expected)])]
+                plan += cancellation_plan()
             if transport:
                 print("Transport control: composed plain text and separate decomposed marker", flush=True)
                 plan = transport_plan()

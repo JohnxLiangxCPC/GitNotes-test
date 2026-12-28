@@ -1,0 +1,65 @@
+// Exercise a real WKWebView marked replacement. Only the history shortcuts
+// are DOM key events. The responder supplies all text and the cancellation.
+async function cancelMarkedInput() {
+  if ((await listDrafts()).length) throw Error();
+  const file = parseText(initial);
+  const view = createEditor(container, () => tracker.schedule(), file.doc);
+  let saved = 0;
+  const tracker = trackDraft(view, { name, ...file }, status => {
+    if (status === "saved") saved++;
+    else report("failed-write");
+  }, () => report("failed-snapshot"));
+  const source = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
+  const events = [];
+  for (const type of ["compositionstart", "compositionupdate", "compositionend"]) {
+    view.contentDOM.addEventListener(type, event => {
+      if (!event.isTrusted) report("untrusted-" + type);
+      events.push([type, event.data]);
+    }, true);
+  }
+  requestFocus();
+  await until(() => view.hasFocus);
+  view.dispatch({selection: {anchor: 0, head: view.state.doc.length}});
+  await until(() => {
+    const r = getSelection();
+    return !r.isCollapsed && view.contentDOM.contains(r.anchorNode) && view.contentDOM.contains(r.focusNode) &&
+      view.posAtDOM(r.anchorNode, r.anchorOffset) === 0 &&
+      view.posAtDOM(r.focusNode, r.focusOffset) === view.state.doc.length;
+  });
+  report("begin-mark");
+  await until(() => events.some(([type, value]) => type === "compositionupdate" && value === "zh"));
+  report("cancel-mark");
+  await until(() => events.some(([type]) => type === "compositionend"));
+  if (events.filter(([type]) => type === "compositionstart").length !== 1 ||
+      events.filter(([type]) => type === "compositionend").length !== 1 ||
+      !events.some(([type, value]) => type === "compositionend" && value === "")) throw Error();
+  report("empty-end");
+  await until(() => !view.compositionStarted && source() === initial);
+  view.dispatch({selection: {anchor: view.state.doc.length}});
+  await until(() => {
+    const r = getSelection();
+    return view.hasFocus && r.isCollapsed && view.contentDOM.contains(r.anchorNode) &&
+      view.posAtDOM(r.anchorNode, r.anchorOffset) === view.state.doc.length;
+  });
+  const expected = initial + "📝";
+  report("append-emoji");
+  await until(() => source() === expected);
+  const history = redo => {
+    if (!view.hasFocus) throw Error();
+    view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", {
+      bubbles: true, cancelable: true, metaKey: true, shiftKey: redo,
+      key: redo ? "Z" : "z", code: "KeyZ", keyCode: 90,
+    }));
+  };
+  history(false);
+  await until(() => source() === initial);
+  report("undo-ok");
+  const before = saved;
+  history(true);
+  await until(() => source() === expected);
+  report("redo-ok");
+  await until(() => saved > before);
+  const {text} = await readOnlyDraft();
+  if (source() !== expected || text !== expected) throw Error();
+  report("saved-after-cancel");
+}

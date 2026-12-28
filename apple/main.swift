@@ -116,8 +116,8 @@ import AppKit
     // Act only on this temporary app's focused WebKit input. Wait for
     // responder registration, but never repeat an input after dispatch.
     private func compose(_ step: String, in view: WKWebView, attempts: Int = 50) {
-        guard ["begin-mark", "replace-mark", "commit-mark", "append-emoji"].contains(step) else { return }
-        let text = step == "begin-mark" ? "zh" : "中文"
+        guard ["begin-mark", "replace-mark", "commit-mark", "cancel-mark", "append-emoji"].contains(step) else { return }
+        let text = step == "cancel-mark" ? "" : (step == "begin-mark" ? "zh" : "中文")
         let selection = NSRange(location: text.utf16.count, length: 0)
         if view.window?.isKeyWindow == true {
             #if os(iOS)
@@ -192,7 +192,7 @@ import AppKit
             mark("recovered-\(body.count)-\(sha)")
         } else {
             mark(text)
-            if mode == "marked", let view = message.webView { compose(text, in: view) }
+            if mode == "marked" || mode == "cancelmarked", let view = message.webView { compose(text, in: view) }
             if mode == "clipboard", let view = message.webView {
                 clipboard(text, in: view)
             }
