@@ -24,7 +24,24 @@ def shell(*args):
 
 
 def cat(name):
-    return adb('exec-out', 'run-as', package, 'cat', 'files/' + name)
+    # Use shell v2, without a terminal, for exit status and separate stderr.
+    return adb('shell', '-T', 'run-as', package, 'cat', 'files/' + name)
+
+
+def check_file(name, expected):
+    path = 'files/notes/' + name
+    digest = sha256(expected).hexdigest()
+    before = shell('run-as', package, 'sha256sum', path).split()[0]
+    count = int(shell('run-as', package, 'stat', '-c', '%s', path))
+    print('DEVICE', name, count, before, flush=True)
+    # Retain the original stream as a separate transport diagnostic.
+    raw = adb('exec-out', 'run-as', package, 'cat', path)
+    print('EXEC_OUT', name, len(raw), sha256(raw).hexdigest(), raw == expected, flush=True)
+    actual = cat('notes/' + name)
+    after = shell('run-as', package, 'sha256sum', path).split()[0]
+    print('HOST', name, len(actual), sha256(actual).hexdigest(), 'AFTER', after, flush=True)
+    assert before == digest == after and count == len(expected), 'on-device file mismatch'
+    assert actual == expected, 'transport bytes differ from the verified file'
 
 
 def processes():
@@ -36,11 +53,13 @@ def processes():
 def wait_ready(phase):
     end = time.monotonic() + 120
     while time.monotonic() < end:
-        if cat(f'ready{phase}') == b'ok':
+        entries = shell('run-as', package, 'ls', 'files').split()
+        if f'ready{phase}' in entries and cat(f'ready{phase}') == b'ok':
             return
-        if b'failure' in shell('run-as', package, 'ls', 'files').encode().split():
+        if 'failure' in entries:
             raise RuntimeError(cat('failure')[:200])
         time.sleep(1)
+    print('Probe markers:', entries, 'running:', processes(), flush=True)
     raise TimeoutError(phase)
 
 
@@ -50,10 +69,10 @@ def check_notes(phase):
     stage, = entries - known
     assert re.fullmatch(r'\.tmp[A-Za-z0-9]{6}', stage), entries
     assert known <= entries
-    assert cat('notes/note.md') == original
-    assert cat('notes/' + stage) == edit
+    check_file('note.md', original)
+    check_file(stage, edit)
     if phase > 1:
-        assert cat('notes/copy.md') == edit
+        check_file('copy.md', edit)
     return stage
 
 
@@ -65,7 +84,7 @@ assert api == 24 or pagesize == 16384
 assert b'Success' in adb('install', str(apk))
 installed = shell('pm', 'path', package)
 assert re.fullmatch(r'package:/data/app/[A-Za-z0-9~_./+=-]+/base\.apk', installed), installed
-assert adb('exec-out', 'cat', installed.removeprefix('package:')) == apk.read_bytes()
+assert adb('shell', '-T', 'cat', installed.removeprefix('package:')) == apk.read_bytes()
 prefix = '\ufeff# 測試 🌿  \r\n'.encode()
 original = prefix + b'x' * (10_000_000 - len(prefix) - 2) + b'\r\n'
 edit = original + b'LocalEdit'
