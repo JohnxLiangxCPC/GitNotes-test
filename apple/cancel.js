@@ -10,10 +10,27 @@ async function cancelMarkedInput() {
     else report("failed-write");
   }, () => report("failed-snapshot"));
   const source = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
+  const stateCode = () => {
+    const {doc, selection} = view.state;
+    const current = source();
+    const kind = current === initial ? "original" :
+      doc.length === 0 ? "empty" : doc.toString() === "zh" ? "pending" : "other";
+    return [kind, doc.length, selection.main.from, selection.main.to, +view.compositionStarted,
+      +view.hasFocus, +getSelection().isCollapsed].join("-");
+  };
+  const stages = [];
+  const checked = async (stage, test) => {
+    try { await until(test); }
+    catch (error) {
+      report(["failed", stage, ...stages, stateCode()].join("-"));
+      throw error;
+    }
+  };
   const events = [];
   for (const type of ["compositionstart", "compositionupdate", "compositionend"]) {
     view.contentDOM.addEventListener(type, event => {
       if (!event.isTrusted) report("untrusted-" + type);
+      if (type !== "compositionupdate" && stages.length < 2) stages.push(stateCode());
       events.push([type, event.data]);
     }, true);
   }
@@ -34,9 +51,9 @@ async function cancelMarkedInput() {
       events.filter(([type]) => type === "compositionend").length !== 1 ||
       !events.some(([type, value]) => type === "compositionend" && value === "")) throw Error();
   report("empty-end");
-  await until(() => !view.compositionStarted && source() === initial);
+  await checked("restore", () => !view.compositionStarted && source() === initial);
   view.dispatch({selection: {anchor: view.state.doc.length}});
-  await until(() => {
+  await checked("caret", () => {
     const r = getSelection();
     return view.hasFocus && r.isCollapsed && view.contentDOM.contains(r.anchorNode) &&
       view.posAtDOM(r.anchorNode, r.anchorOffset) === view.state.doc.length;
