@@ -34,10 +34,16 @@ def check_file(name, expected):
     before = shell('run-as', package, 'sha256sum', path).split()[0]
     count = int(shell('run-as', package, 'stat', '-c', '%s', path))
     print('DEVICE', name, count, before, flush=True)
-    # Retain the original stream as a separate transport diagnostic.
-    raw = adb('exec-out', 'run-as', package, 'cat', path)
-    print('EXEC_OUT', name, len(raw), sha256(raw).hexdigest(), raw == expected, flush=True)
-    actual = cat('notes/' + name)
+    assert count == len(expected) and before == digest
+    # Limit each ADB transfer. Require every block, even the short tail,
+    # and verify both the assembled bytes and the file still on the device.
+    size = 1024 * 1024
+    actual = bytearray()
+    for offset in range(0, count, size):
+        block = adb('shell', '-T', 'run-as', package, 'dd', 'if=' + path,
+                    f'bs={size}', f'skip={offset // size}', 'count=1')
+        assert block == expected[offset:offset + size], (name, offset, len(block))
+        actual.extend(block)
     after = shell('run-as', package, 'sha256sum', path).split()[0]
     print('HOST', name, len(actual), sha256(actual).hexdigest(), 'AFTER', after, flush=True)
     assert before == digest == after and count == len(expected), 'on-device file mismatch'
