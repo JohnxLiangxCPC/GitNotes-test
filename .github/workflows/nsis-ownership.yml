@@ -1,0 +1,26 @@
+name: Windows NSIS association ownership
+on:
+  push:
+    branches: [windows-nsis-ownership]
+    paths: ['association-test.nsi', 'associations.nsh', 'test-ownership.py', '.github/workflows/nsis-ownership.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  ownership:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Locate NSIS and run the isolated installer checks
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path -LiteralPath $compiler)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python -I test-ownership.py $compiler
