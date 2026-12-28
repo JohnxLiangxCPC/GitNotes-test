@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import os
+import sys
 import shutil
 import struct
 import subprocess
@@ -23,8 +24,12 @@ def icon():
 
 
 if __name__ == "__main__":
-    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
-        raise SystemExit("Requires a disposable hosted machine")
+    if sys.argv[1:] == ["--local"]:
+        cli = ["tauri"]
+    elif not sys.argv[1:] and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        cli = ["npx.cmd", "--yes", "--package", "@tauri-apps/cli@2.13.1", "tauri"]
+    else:
+        raise SystemExit("Use --local with a local Tauri CLI to compile only")
     icon()
     config = dict(productName="StorageExercise", identifier="org.example.storage-exercise", version="0.1.0",
                   build={"frontendDist": "../www"}, app={"withGlobalTauri": True, "windows": [{"title":"Storage"}]},
@@ -38,8 +43,7 @@ if __name__ == "__main__":
         Path("src-tauri/build.rs").write_text("fn main() { tauri_build::build() } // " + label)
         subprocess.run(["cargo", "build", "--manifest-path", "src-tauri/Cargo.toml", "--release",
                         "--features", "tauri/custom-protocol", "--target", target], check=True)
-        subprocess.run(["npx.cmd", "--yes", "--package", "@tauri-apps/cli@2.13.1", "tauri",
-                        "bundle", "--target", target, "--bundles", "nsis", "--ci"], check=True)
+        subprocess.run([*cli, "bundle", "--target", target, "--bundles", "nsis", "--ci"], check=True)
         setup, = (Path("src-tauri/target") / target / "release/bundle/nsis").glob("*-setup.exe")
         shutil.copyfile(setup, label + ".exe")
     assert Path("FIRST.exe").read_bytes() != Path("SECOND.exe").read_bytes()
