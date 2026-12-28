@@ -1,0 +1,39 @@
+{
+  "build": {
+    "frontendDist": "../www"
+  },
+  "bundle": {
+    "macOS": {
+      "minimumSystemVersion": "12.3"
+    },
+    "icon": [
+      "icons/icon.png"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "name": "Markdown",
+        "role": "Editor",
+        "mimeType": "text/markdown",
+        "contentTypes": [
+          "net.daringfireball.markdown"
+        ],
+        "rank": "Alternate"
+      }
+    ]
+  },
+  "productName": "Markdown Probe",
+  "identifier": "org.example.open-probe",
+  "version": "0.1.0",
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Markdown Probe"
+      }
+    ]
+  }
+}

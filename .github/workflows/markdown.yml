@@ -1,16 +1,18 @@
-name: macOS Markdown file delivery
+name: macOS Markdown Tauri delivery
 on:
   push:
-    branches: [macos-markdown-delivery]
+    branches: [macos-tauri-markdown]
 permissions:
   contents: read
 jobs:
   apple:
-    runs-on: macos-15
-    timeout-minutes: 6
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: uname -m && sw_vers && xcrun swiftc --version
+      - run: uname -m && sw_vers && xcrun swiftc --version && rustc --version
+      - run: npx --yes --package @tauri-apps/cli@2.13.1 tauri build --no-bundle --ci -- --locked
+      - run: npx --yes --package @tauri-apps/cli@2.13.1 tauri bundle --bundles app,dmg --ci
       - run: python3 -I check.py

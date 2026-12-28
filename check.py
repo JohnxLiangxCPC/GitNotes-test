@@ -5,7 +5,6 @@ import plistlib
 from subprocess import run, check_output
 from tempfile import TemporaryDirectory
 import time
-from uuid import uuid4
 
 register = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
@@ -14,11 +13,11 @@ def command(*args):
     run(args, timeout=90, check=True)
 
 
-def test(work, *, reverse=False):
+def test(work, packaged, *, reverse=False):
     print("Location", work.parent.name == "Applications", "normal foreground app", flush=True)
     query = work / "inspect"
     command("xcrun", "swiftc", "probe.swift", "-o", query)
-    app = work / "Markdown Test.app"
+    app = work / "Markdown Probe.app"
     notes = [work / ("日記 A & B (一) % # 😀." + ext) for ext in ("md", "markdown")]
     if reverse:
         notes.reverse()
@@ -31,16 +30,19 @@ def test(work, *, reverse=False):
 
     before = observe()
     assert not any(item["listed"] for item in before)
-    info = plistlib.loads(Path("association.plist").read_bytes())
-    info.update(CFBundlePackageType="APPL", CFBundleName="Markdown Test", CFBundleExecutable="probe",
-                CFBundleIdentifier="org.example.check.p" + uuid4().hex, CFBundleVersion="1",
-                NSPrincipalClass="NSApplication", LSMinimumSystemVersion="12.3")
-    directory = app / "Contents/MacOS"
-    directory.mkdir(parents=True)
-    (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
-    binary = directory / "probe"
-    binary.write_bytes(query.read_bytes())
-    binary.chmod(0o755)
+    command("ditto", packaged, app)
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    declarations = plistlib.loads(Path("association.plist").read_bytes())["CFBundleDocumentTypes"]
+    assert info["LSMinimumSystemVersion"] == "12.3"
+    assert len(info["CFBundleDocumentTypes"]) == 1
+    actual = info["CFBundleDocumentTypes"][0]
+    for key, value in declarations[0].items():
+        assert actual[key] == value, (key, actual[key], value)
+    print("PASS installed association", actual, flush=True)
+    binary = app / "Contents/MacOS" / info["CFBundleExecutable"]
+    bundle, = Path("src-tauri/target/release/bundle/macos").glob("*.app")
+    assert binary.read_bytes() == (bundle / binary.relative_to(app)).read_bytes()
+    assert (app / "Contents/Info.plist").read_bytes() == (bundle / "Contents/Info.plist").read_bytes()
     command("codesign", "--force", "--sign", "-", app)
     command("codesign", "--verify", "--strict", app)
     command(register, "-f", app)
@@ -61,6 +63,10 @@ def test(work, *, reverse=False):
                     break
                 time.sleep(0.2)
             result = json.loads(receipt.read_text())
+            assert result["text"].encode() == content
+            print("Tauri event after Ready", result["after_ready"], "IPC channel", result["channel"], flush=True)
+            if i == 2:
+                assert result["channel"] and result["after_ready"]
             assert len(result["urls"]) == 1
             received = Path(result["urls"][0])
             assert received.is_absolute() and received.samefile(note) and received.name == note.name
@@ -80,6 +86,15 @@ def test(work, *, reverse=False):
 if __name__ == "__main__":
     applications = Path.home() / "Applications"
     applications.mkdir(exist_ok=True)
-    for reverse in (False, True):
-        with TemporaryDirectory(prefix="Open 中文 ", dir=applications) as root:
-            test(Path(root).resolve(), reverse=reverse)
+    image, = Path("src-tauri/target/release/bundle/dmg").glob("*.dmg")
+    command("hdiutil", "verify", image)
+    with TemporaryDirectory() as folder:
+        mount = Path(folder) / "mount"
+        command("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image)
+        try:
+            packaged, = mount.glob("*.app")
+            for reverse in (False, True):
+                with TemporaryDirectory(prefix="Open 中文 ", dir=applications) as root:
+                    test(Path(root).resolve(), packaged, reverse=reverse)
+        finally:
+            command("hdiutil", "detach", mount)
