@@ -46,3 +46,11 @@ note="$root/Documents/PickerSeed.md"
 cmp "$note" "$RUNNER_TEMP/expected.md"
 shasum -a 256 "$note" | cut -d' ' -f1
 echo "SOURCE_INTACT $1"
+cp "$RUNNER_TEMP/expected.md" "$RUNNER_TEMP/edited.md"
+printf '加寫一行 / ok\r\n' >> "$RUNNER_TEMP/edited.md"
+shopt -s nullglob
+copies=("$root"/Documents/Picker-*.md)
+[[ ${#copies[@]} == 1 ]]
+cmp "${copies[0]}" "$RUNNER_TEMP/edited.md"
+shasum -a 256 "${copies[0]}" | cut -d' ' -f1
+echo "EXPORT_INTACT $1"

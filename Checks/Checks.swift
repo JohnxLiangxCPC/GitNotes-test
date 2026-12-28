@@ -56,7 +56,31 @@ final class PickerTests: XCTestCase {
         XCTFail("Could not select the synthetic note")
     }
 
-    func testImport() {
+    private func saveInSource() {
+        let save = app.buttons["Save"].firstMatch
+        for _ in 0..<8 {
+            let seed = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH 'PickerSeed'")).firstMatch
+            let title = app.navigationBars["NoteSource"].firstMatch
+            if seed.waitForExistence(timeout: 3) || title.exists ||
+                app.navigationBars.staticTexts["NoteSource"].exists {
+                if save.waitForExistence(timeout: 5) && save.isEnabled && save.isHittable {
+                    save.tap()
+                    return
+                }
+            } else if let folder = element("NoteSource.*", timeout: 2) {
+                folder.tap()
+            } else if let local = element("On My (iPhone|iPad)") {
+                local.tap()
+            } else if let browse = element("Browse|Locations|Show Sidebar|Sidebar") {
+                browse.tap()
+            }
+        }
+        dumpPicker()
+        XCTFail("No writable NoteSource location")
+    }
+
+    func testImportAndExport() {
         continueAfterFailure = false
         // Initialize the shared fixture even if Xcode has cloned the simulator.
         let source = XCUIApplication(bundleIdentifier: "org.example.NoteSource")
@@ -88,11 +112,33 @@ final class PickerTests: XCTestCase {
         print("PICKER_RESULT \(status.label)")
         XCTAssertTrue(["Read 0 tmp", "Read 0 Inbox"].contains(status.label))
 
+        let export = app.buttons["Export"]
+        export.tap()
+        guard cancel.waitForExistence(timeout: 30) else {
+            dumpPicker()
+            XCTFail("Missing export cancel button")
+            return
+        }
+        cancel.tap()
+        let returned = NSPredicate(format: "label BEGINSWITH 'Exported '")
+        expectation(for: returned, evaluatedWith: status)
+        waitForExpectations(timeout: 30)
+        XCTAssertEqual(status.label, "Exported 0")
+        print("EXPORT_CANCEL_CLEAN")
+        export.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 30))
+        saveInSource()
+        expectation(for: returned, evaluatedWith: status)
+        waitForExpectations(timeout: 45)
+        print("EXPORT_RESULT \(status.label)")
+        XCTAssertEqual(status.label, "Exported 1")
+        print("EXPORT_HANDOFF_CLEAN")
+
         // A second process may only read, never recreate, the original.
         source.terminate()
         source.launchArguments = []
         source.launch()
-        XCTAssertTrue(source.staticTexts["Source intact"].waitForExistence(timeout: 30))
-        print("SOURCE_REOPENED")
+        XCTAssertTrue(source.staticTexts["Both intact"].waitForExistence(timeout: 30))
+        print("BOTH_REOPENED")
     }
 }

@@ -73,3 +73,72 @@ fn open_checked_copy(
     fs::remove_file(&canonical)?;
     Ok(file)
 }
+
+// tauri-plugin-dialog 2.9 on iOS exports Documents/<fileName> via
+// UIDocumentPicker. It creates an empty source when the name does not exist.
+// Stage the complete file first and never write to the returned provider URL.
+pub(super) fn export_copy(
+    documents: &Path,
+    mut source: impl io::Read + io::Seek,
+    suffix: &str,
+    present: impl FnOnce(&str) -> io::Result<Option<std::path::PathBuf>>,
+) -> io::Result<bool> {
+    // Repeated early EOF can make a truncated copy match its source on replay.
+    let expected = source.seek(io::SeekFrom::End(0))?;
+    source.rewind()?;
+    let mut stage = tempfile::Builder::new()
+        .prefix("Picker-")
+        .rand_bytes(16)
+        .suffix(suffix)
+        .tempfile_in(documents)?;
+    // Never let an unconditional destructor remove another document by name.
+    stage.disable_cleanup(true);
+    let mut exposed = false;
+    let result = (|| -> io::Result<bool> {
+        let copied = io::copy(
+            &mut io::Read::take(&mut source, expected),
+            stage.as_file_mut(),
+        )?;
+        if copied != expected {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        }
+        stage.as_file().sync_all()?;
+        let mut validate = || -> io::Result<()> {
+            source.rewind()?;
+            verify_copy(stage.path(), stage.as_file())?;
+            let input = stage.reopen()?;
+            let checked = super::verify_file(input, &mut source).map_err(io::Error::other)?;
+            if checked != expected {
+                return Err(io::Error::other("匯出副本長度已變更"));
+            }
+            Ok(())
+        };
+        validate()?;
+        let name = stage
+            .path()
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| io::Error::other("無效的檔名"))?;
+        // The picker can return cancellation or an error after another app
+        // edits the same inode. Only discard a copy we can still account for.
+        exposed = true;
+        let selection = present(name);
+        validate()?;
+        exposed = false;
+        let selected = selection?;
+        if let Some(destination) = &selected
+            && (destination == stage.path()
+                || (destination.canonicalize().ok().as_ref()
+                    == Some(&stage.path().canonicalize()?)))
+        {
+            return Err(io::Error::other("請選擇不同的匯出位置"));
+        }
+        Ok(selected.is_some())
+    })();
+    if exposed {
+        return Err(io::Error::other("匯出副本已變更或無法核對，已停止清理"));
+    }
+    verify_copy(stage.path(), stage.as_file())?;
+    stage.close()?;
+    result
+}

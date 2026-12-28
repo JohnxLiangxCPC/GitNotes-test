@@ -1,7 +1,7 @@
-name: Test iOS Markdown import
+name: Check iOS document export
 on:
   push:
-    branches: [verify-ios-document-import]
+    branches: [verify-ios-document-export]
 permissions:
   contents: read
 jobs:
@@ -10,11 +10,11 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPhone, iPad]
-    runs-on: macos-15-intel
-    timeout-minutes: 22
+    runs-on: macos-15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Select a note from the other application's shared directory
+      - name: Check cancelled and completed Markdown exports
         run: bash run.sh "${{ matrix.device }}"
