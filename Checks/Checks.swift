@@ -80,6 +80,39 @@ final class PickerTests: XCTestCase {
         XCTFail("No writable NoteSource location")
     }
 
+    private func cancelExport() {
+        let cancel = app.buttons["Cancel"].firstMatch
+        let save = app.buttons["Save"].firstMatch
+        guard save.waitForExistence(timeout: 30) else {
+            dumpPicker()
+            XCTFail("Missing save sheet")
+            return
+        }
+        // In a nested folder the iPhone's leading item is a back button.
+        // Go up to the location list before looking for Cancel again.
+        for _ in 0..<4 {
+            if cancel.waitForExistence(timeout: 2) && cancel.isHittable {
+                cancel.tap()
+                return
+            }
+            let back = app.navigationBars.buttons
+                .matching(NSPredicate(format: "label MATCHES[c] 'On My iPhone|Browse|Locations|Back'"))
+                .firstMatch
+            guard back.exists && back.isHittable else { break }
+            back.tap()
+        }
+        // Some compact save sheets have a grabber as their only dismissal.
+        dumpPicker()
+        let bar = app.navigationBars.firstMatch
+        guard bar.exists else {
+            XCTFail("Missing picker navigation bar")
+            return
+        }
+        let top = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        top.press(forDuration: 0.05, thenDragTo: bottom)
+    }
+
     func testImportAndExport() {
         continueAfterFailure = false
         // Initialize the shared fixture even if Xcode has cloned the simulator.
@@ -114,19 +147,14 @@ final class PickerTests: XCTestCase {
 
         let export = app.buttons["Export"]
         export.tap()
-        guard cancel.waitForExistence(timeout: 30) else {
-            dumpPicker()
-            XCTFail("Missing export cancel button")
-            return
-        }
-        cancel.tap()
+        cancelExport()
         let returned = NSPredicate(format: "label BEGINSWITH 'Exported '")
         expectation(for: returned, evaluatedWith: status)
         waitForExpectations(timeout: 30)
         XCTAssertEqual(status.label, "Exported 0")
         print("EXPORT_CANCEL_CLEAN")
         export.tap()
-        XCTAssertTrue(cancel.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Save"].firstMatch.waitForExistence(timeout: 30))
         saveInSource()
         expectation(for: returned, evaluatedWith: status)
         waitForExpectations(timeout: 45)
