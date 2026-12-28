@@ -26,6 +26,10 @@ xcrun simctl bootstatus "$udid" -b
 build=(xcodebuild -project ImportCheck.xcodeproj -scheme ImportCheck -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$RUNNER_TEMP/build" -parallel-testing-enabled NO)
 "${build[@]}" build-for-testing -quiet
 source_app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/NoteSource.app"
+for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+    /usr/libexec/PlistBuddy -c "Print :$key" "$source_app/Info.plist" | grep -x true
+done
+echo "Source app shares its own Documents"
 xcrun simctl install "$udid" "$source_app"
 xcrun simctl launch "$udid" org.example.NoteSource
 root="$(xcrun simctl get_app_container "$udid" org.example.NoteSource data)"

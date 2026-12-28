@@ -14,11 +14,17 @@ targets:
     type: application
     platform: iOS
     sources: [Source]
+    info:
+      path: Source/Info.plist
+      properties:
+        CFBundleDisplayName: NoteSource
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.NoteSource
-        INFOPLIST_KEY_UIFileSharingEnabled: YES
-        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        GENERATE_INFOPLIST_FILE: NO
   Picker:
     type: application
     platform: iOS

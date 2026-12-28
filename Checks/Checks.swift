@@ -18,7 +18,7 @@ final class PickerTests: XCTestCase {
     }
 
     private func chooseNote() {
-        for step in 0..<10 {
+        for step in 0..<6 {
             if let file = element("PickerSeed.*", timeout: step == 0 ? 5 : 2) {
                 file.tap()
                 if let open = element("Open", timeout: 2) {
@@ -28,7 +28,11 @@ final class PickerTests: XCTestCase {
             }
             if let folder = element("NoteSource.*") {
                 folder.tap()
-            } else if let local = element("On My (iPhone|iPad).*") {
+            } else if element("On My (iPhone|iPad)") != nil && app.navigationBars.staticTexts
+                .matching(NSPredicate(format: "label BEGINSWITH 'On My '")).count > 0 {
+                // We are already in local storage. Wait for the file provider.
+                continue
+            } else if let local = element("On My (iPhone|iPad)") {
                 local.tap()
             } else if let browse = element("Browse|Locations|Show Sidebar|Sidebar") {
                 browse.tap()
@@ -42,6 +46,10 @@ final class PickerTests: XCTestCase {
 
     func testImport() {
         continueAfterFailure = false
+        // Initialize the shared fixture even if Xcode has cloned the simulator.
+        let source = XCUIApplication(bundleIdentifier: "org.example.NoteSource")
+        source.launch()
+        XCTAssertTrue(source.staticTexts["Disposable note source"].waitForExistence(timeout: 30))
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let button = app.buttons["Import"]
