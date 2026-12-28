@@ -1,0 +1,21 @@
+name: Synthetic WebView2 storage upgrade
+on:
+  push:
+    branches: [windows-webview-storage]
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustc -vV
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: python -I build.py
+      - run: python -I check.py
