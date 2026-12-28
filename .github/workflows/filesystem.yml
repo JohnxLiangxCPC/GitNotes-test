@@ -1,7 +1,7 @@
 name: Native note safety
 on:
   push:
-    branches: [verify-locked-original]
+    branches: [verify-final-staged-bytes]
   workflow_dispatch:
 
 permissions:

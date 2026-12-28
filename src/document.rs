@@ -2,7 +2,7 @@ use crate::{pending_file::PendingFile, stable_file::Stamp};
 use same_file::Handle;
 use std::{
     fs,
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -377,20 +377,27 @@ impl Document {
         let file = guard.as_file();
         let original =
             Stamp::file(file.metadata()?).ok_or_else(|| io::Error::other("無法確認筆記版本"))?;
-        if !matches_saved(file, self.original.text.as_bytes())?
-            || Stamp::file(file.metadata()?) != Some(original)
-        {
+        if !matches_saved(file, self.original.text.as_bytes())? {
             return Err(io::Error::other("原檔已被其他程式修改，請另存副本"));
         }
-        self.verify_save_permissions(&permissions)?;
-        // Do not trust a stage that changed while reading the locked file.
-        if Stamp::file(temp.as_file().metadata()?) != Some(staged) {
+        // An equal-length rewrite while reading the locked original can
+        // preserve the stage's timestamps. Compare bytes through its handle.
+        let mut stage = temp.as_file();
+        stage.rewind()?;
+        if Stamp::file(stage.metadata()?).as_ref() != Some(&staged)
+            || !matches_saved(stage, text.as_bytes())?
+            || Stamp::file(stage.metadata()?) != Some(staged)
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "暫存內容已變更，已停止儲存，請重試或另存副本",
             ));
         }
-        temp.as_file().set_permissions(permissions)?;
+        if Stamp::file(file.metadata()?) != Some(original) {
+            return Err(io::Error::other("原檔已被其他程式修改，請另存副本"));
+        }
+        self.verify_save_permissions(&permissions)?;
+        stage.set_permissions(permissions)?;
         // Capture identity before publication so no fallible reopen follows a save.
         let replacement = Handle::from_file(temp.as_file().try_clone()?)?;
         temp.publish(&self.path, true)?;

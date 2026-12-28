@@ -102,4 +102,4 @@ print('STORAGE_RESULT', json.dumps(dict(
     api=api, page_bytes=pagesize, build=shell('getprop', 'ro.build.id'), pids=pids, uid=uids.pop(),
     apk=sha256(apk.read_bytes()).hexdigest(), original=sha256(original).hexdigest(),
     edit=sha256(edit).hexdigest(), sizes=[100000, 1000000, 10000000],
-    late_edit=True, late_permissions=True, late_append=True, race_rounds=8, lock_retry=True, same_mtime_retry=True, byte_checks=6)))
+    late_edit=True, late_permissions=True, late_append=True, late_equal_size=True, race_rounds=8, lock_retry=True, same_mtime_retry=True, byte_checks=6)))
