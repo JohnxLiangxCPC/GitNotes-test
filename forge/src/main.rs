@@ -96,9 +96,26 @@ fn run() -> Result<(), git2::Error> {
         }
     } else {
         let repo = Repository::open(".")?;
+        if mode == "switch-ssh" || mode == "switch-https" {
+            assert_eq!(ssh, mode == "switch-ssh");
+            let local = repo.refname_to_id(MAIN)?;
+            let previous = if ssh { "https://127.0.0.1:" } else { "ssh://git@127.0.0.1:" };
+            assert!(repo.find_remote("origin")?.url().unwrap().starts_with(previous));
+            repo.remote_set_url("origin", url)?;
+            assert_eq!(local, repo.refname_to_id(MAIN)?);
+        }
         let mut origin = repo.find_remote("origin")?;
         assert_eq!(origin.url(), Some(url.as_str()));
-        if mode == "pull" {
+        if mode == "switch-https" {
+            check(&repo, "本機");
+            let local = repo.refname_to_id(MAIN)?;
+            let mut options = FetchOptions::new();
+            options.remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None);
+            origin.fetch(&["+refs/heads/main:refs/remotes/origin/main"], Some(&mut options), None)?;
+            assert_eq!(repo.refname_to_id(TRACK)?, local);
+            assert_eq!(repo.refname_to_id(MAIN)?, local);
+            check(&repo, "本機");
+        } else if mode == "pull" || mode == "switch-ssh" {
             check(&repo, "初稿");
             let mut options = FetchOptions::new();
             options.remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None);

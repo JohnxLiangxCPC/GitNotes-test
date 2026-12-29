@@ -21,13 +21,17 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization as ser
 from cryptography.hazmat.primitives.asymmetric import rsa, ed25519
 
-SSH = sys.argv[1:] == ["--ssh"]
+SWITCH = sys.argv[1:] == ["--android-switch"]
+SSH = SWITCH or sys.argv[1:] == ["--ssh"]
 SEED_ONLY = sys.argv[1:] == ["--seed-only"]
 WINDOWS = sys.platform == "win32"
 BIN = Path(__file__).resolve().parent / "target/debug" / ("fixture-https.exe" if WINDOWS else "fixture-https")
 if os.environ.get("FIXTURE_SIMULATOR"):
     BIN = Path(os.environ["FIXTURE_BINARY"]).resolve(strict=True)
+if SWITCH:
+    BIN = BIN.parent.parent / "x86_64-linux-android/debug/fixture-https"
 RELEASE = {
+    "linux": ("linux-amd64", "bb09d565d7e22ed07a9525d22e6f7c468ec00b58484a9691d61ff70940452676"),
     "win32": ("windows-4.0-amd64.exe", "adad32e244cae4011fb0c44a09ca662ff55b6baca7fc167f9285fe6f042894fc"),
     "darwin": ("darwin-10.12-amd64", "b0743a666e4811fb5e451d9a89c084d467ae7474b1a75f70a555e0f9688c372d"),
 }
@@ -161,18 +165,24 @@ def exercise(base, context, password, ssh_port):
         if SSH:
             assert all(item["id"] != key_id for item in api("user/keys"))
 
-    def native(stage, secret):
+    if SWITCH:
+        from android_client import AndroidClient
+        client = AndroidClient(BIN, [int(base.rsplit(":", 1)[1]), ssh_port])
+
+    def native(stage, secret, use_ssh=SSH):
         where = Path("wrong" if stage == "wrong-pin" else "native")
         where.mkdir(exist_ok=True)
         pin = "root.der" if stage == "wrong-pin" else "server.der"
         print("Checking", stage, flush=True)
         command = [BIN, stage, url, Path(pin).absolute()]
-        if SSH:
+        if use_ssh:
             key = "replacement" if stage == "push" else "initial"
             host = "other.sha256" if stage == "wrong-pin" else "host.sha256"
             endpoint = f"ssh://git@127.0.0.1:{ssh_port}/fixture/notes.git"
             command = [BIN, stage, endpoint, Path(host).absolute(),
                        Path(key).absolute()]
+        if SWITCH:
+            return client.step(command, secret)
         if device := os.environ.get("FIXTURE_SIMULATOR"):
             assert sys.platform == "darwin"
             with tempfile.NamedTemporaryFile(dir=Path.cwd()) as token_file:
@@ -206,17 +216,35 @@ def exercise(base, context, password, ssh_port):
             print("PASS peer seed", flush=True)
             return
         if stage == "初稿":
-            native("wrong-pin", first)
-            native("clone", first)
-    native("pull", first)
+            if SWITCH:
+                pat = token("mobile")
+                native("wrong-pin", pat, False)
+                assert native("clone", pat, False) == git("rev-parse", "HEAD")
+            else:
+                native("wrong-pin", first)
+                native("clone", first)
+    if SWITCH:
+        native("wrong-pin", first)
+        saved = native("switch-ssh", first)
+    else:
+        native("pull", first)
     revoke("initial", first_id)
     if not SSH:
         denied(first)
-    native("revoked-fetch", first)
-    native("revoked", first)
+    for stage in ("revoked-fetch", "revoked"):
+        tip = native(stage, first)
+        if SWITCH:
+            assert tip == saved
     assert git("ls-remote", "origin", "refs/heads/main").split()[0] == git("rev-parse", "HEAD")
     replacement, second_id = grant("replacement")
-    native("push", replacement)
+    sent = native("push", replacement)
+    if SWITCH:
+        assert sent == saved
+        assert native("switch-https", pat, False) == saved
+        assert git("ls-remote", "origin", "refs/heads/main").split()[0] == saved
+        api("users/fixture/tokens/mobile", method="DELETE")
+        denied(pat)
+        print("PASS HTTPS to SSH to HTTPS on one checkout", flush=True)
     git("pull", "--ff-only", "origin", "main")
     assert file.read_bytes() == note("本機")
     assert git("rev-list", "--count", "HEAD") == b"3"

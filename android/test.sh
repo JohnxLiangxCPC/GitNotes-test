@@ -8,7 +8,7 @@ tag=google_apis_ps16k
 if [[ "$api" = 35 ]]; then tag=google_apis; fi
 image="system-images;android-$api;$tag;x86_64"
 sdkmanager --install "$image" "emulator" "platforms;android-35" "build-tools;35.0.0" </dev/null
-bash sdk-identity.sh
+if [[ ${GITEA_SWITCH:-} != 1 ]]; then bash sdk-identity.sh; fi
 grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-$api/$tag/x86_64/source.properties"
 export ANDROID_USER_HOME="$RUNNER_TEMP/storage-user"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
@@ -57,6 +57,10 @@ done
 "${device[@]}" shell getprop ro.product.cpu.abi
 [[ "$("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" = "$api" ]]
 "${device[@]}" shell input keyevent 82
+if [[ ${GITEA_SWITCH:-} == 1 ]]; then
+  python3 -u forge/run.py --android-switch
+  exit 0
+fi
 # Wait for first-boot configuration changes and WebView provider preparation.
 sleep 25
 python3 android/replace.py "$RUNNER_TEMP/fixture" "$api"
