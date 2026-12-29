@@ -93,11 +93,19 @@ if __name__ == "__main__":
     command("hdiutil", "verify", image)
     with TemporaryDirectory() as folder:
         mount = Path(folder) / "mount"
-        command("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image)
+        command("hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, image)
         try:
+            assert mount.is_mount()
+            assert (mount / "Applications").readlink() == Path("/Applications")
             packaged, = mount.glob("*.app")
             for reverse in (False, True):
                 with TemporaryDirectory(prefix="Open 中文 ", dir=applications) as root:
                     test(Path(root).resolve(), packaged, reverse=reverse)
         finally:
-            command("hdiutil", "detach", mount)
+            for delay in (0, 2, 5, 10, 20):
+                time.sleep(delay)
+                if not run(["hdiutil", "detach", mount], timeout=90).returncode:
+                    print("PASS detached image")
+                    break
+            else:
+                raise RuntimeError("Could not unmount test volume")
