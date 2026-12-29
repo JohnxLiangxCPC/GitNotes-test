@@ -17752,12 +17752,12 @@ function w2(e) {
 		x2.delete(e), t();
 	};
 }
-async function T2(e) {
+async function T2(e, t) {
 	if (S2(e)) throw Error("目前筆記仍在使用這份救援草稿");
-	if (e.kind === "snapshot" || !navigator.locks) return O2(e);
-	await navigator.locks.request(C2(e.id), { ifAvailable: !0 }, async (t) => {
-		if (!t) throw Error("其他視窗仍在使用這份救援草稿，請先關閉該筆記再試。");
-		await O2(e);
+	if (e.kind === "snapshot" || !navigator.locks) return O2(e, t);
+	await navigator.locks.request(C2(e.id), { ifAvailable: !0 }, async (n) => {
+		if (!n) throw Error("其他視窗仍在使用這份救援草稿，請先關閉該筆記再試。");
+		await O2(e, t);
 	});
 }
 var E2 = /* @__PURE__ */ new WeakMap();
@@ -17776,10 +17776,10 @@ async function D2(e, t, n) {
 	}
 	await Promise.all(r);
 }
-async function O2(e) {
-	g2(e, await j2(async (t) => {
-		let n = t.objectStore("notes"), r = await n.get(e.id);
-		return h2(e, r) && await D2(t, () => n.delete(e.id), () => t.objectStore("contents").delete(e.id)), r;
+async function O2(e, t) {
+	g2(e, await j2(async (n) => {
+		let r = n.objectStore("notes"), i = n.objectStore("contents"), [a, o] = await Promise.all([r.get(e.id), i.get(e.id)]);
+		if (o === t) return h2(e, a) && await D2(n, () => r.delete(e.id), () => i.delete(e.id)), a;
 	}).catch(() => {
 		throw Error("無法刪除救援版本，請重新整理救援清單並確認後再試。");
 	}));

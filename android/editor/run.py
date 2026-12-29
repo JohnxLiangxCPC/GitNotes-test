@@ -151,11 +151,11 @@ def exercise(adb, apk, scenario="background"):
     verify_install(adb, digest)
     try:
         if scenario == "size":
-            expected = receipt("\ufeff# 救援 🌱  \r\n\r\n第二行 e\u0301  ".encode())
+            expected = receipt("\ufeff# 版本 🌱  \r\n\r\n第二行 e\u0301  ".encode())
             pids = set()
             manifest = None
-            for phases in (["incorrect-size", "new-snapshot", "independent-draft", expected],
-                           ["intact-after-restart", expected]):
+            for phases in (["incorrect-size", "new-snapshot", "both-refused", expected],
+                           ["intact-after-restart", "fresh-delete", expected]):
                 status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity", "--ez", "size", "true")
                 require("Status: ok" in status.splitlines(), "size test launch")
                 pid = adb("shell", "pidof", PACKAGE)
@@ -174,7 +174,7 @@ def exercise(adb, apk, scenario="background"):
                 print("SIZE", pid, events, flush=True)
                 adb("shell", "am", "force-stop", PACKAGE)
                 require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "process exit")
-            print("PASS original retained, two independent copies and restart")
+            print("PASS stale deletes refused, changed bodies reloaded, fresh deletes accepted")
             return
         if scenario == "inspect":
             from inspect_ui import observe

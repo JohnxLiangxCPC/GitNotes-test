@@ -250,7 +250,7 @@ async function recover() {
   const view = createEditor(container, () => report("failed-reopen-edit"), doc);
   const source = bom + view.state.doc.sliceString(0, undefined, separator);
   if (source !== text || !container.querySelector(".cm-content")) throw Error();
-  await removeDraft(draft);
+  await removeDraft(draft, text);
   if ((await listDrafts()).length) throw Error();
   await receipt(source);
 }
@@ -552,20 +552,53 @@ async function checkSize() {
   report(hint === null ? "hint-missing" : "hint-present");
   if (rows.length !== 3 || old?.bytes !== input.length || old.kind !== "snapshot" ||
       rows.filter(item => item.kind === "snapshot").length !== 2) return report("failed-list");
-  let draft;
+  const changed = input.replace("救援", "版本");
+  const targets = rows.filter(item => item !== old);
+  if (changed === input || new Blob([changed]).size !== bytes ||
+      !targets.some(item => !item.kind)) throw Error();
+  if (first) {
+    const reviews = await Promise.all(targets.map(item => readDraft(item)));
+    if (reviews.some(body => body !== input)) throw Error();
+    // Preserve IDs, timestamps, checksums and even UTF-8 lengths.
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("gitnotes-recovery");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tx = db.transaction("contents", "readwrite");
+    for (const row of targets) tx.objectStore("contents").put(changed, row.id);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    for (const [index, item] of targets.entries()) {
+      let rejected = false;
+      try { await removeDraft(item, reviews[index]); }
+      catch (e) { rejected = e.message.startsWith("救援版本已變更"); }
+      if (!rejected) return report("failed-stale-delete");
+    }
+    report("both-refused");
+  }
   for (const item of rows) {
     const text = await readDraft(item);
-    if (text !== input || item.name !== name || item.bodyCrc32 === undefined ||
-        checksumMismatch(item, text) || (item !== old && item.bytes !== bytes)) return report("failed-metadata");
-    if (!item.kind) draft = text;
+    if (text !== (item === old ? input : changed) || item.name !== name ||
+        item.bodyCrc32 === undefined || checksumMismatch(item, text) !== (item !== old) ||
+        (item !== old && item.bytes !== bytes)) return report("failed-metadata");
   }
-  if (!draft) throw Error();
   // Compare all three durable records on the host without trusting a second storage backend.
   const manifest = rows.map(r => [r.id, r.revision, r.kind, r.bytes, r.bodyCrc32, r.timestamp]).sort();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(manifest)));
   report("manifest-" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""));
-  report(first ? "independent-draft" : "intact-after-restart");
-  await receipt(draft);
+  if (!first) {
+    report("intact-after-restart");
+    for (const item of targets) await removeDraft(item, await readDraft(item));
+    const rest = await listDrafts();
+    if (rest.length !== 1 || rest[0].id !== old.id || await readDraft(old) !== input)
+      return report("failed-fresh-delete");
+    report("fresh-delete");
+  }
+  await receipt(changed);
 }
 
 async function run() {

@@ -1,7 +1,7 @@
-name: Android recovery metadata
+name: Android recovery deletion
 on:
   push:
-    branches: [android-recovery-size]
+    branches: [android-reviewed-deletion]
     paths:
       - 'android/**'
       - '.github/workflows/android-webview.yml'
