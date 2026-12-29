@@ -1,0 +1,20 @@
+name: Test iOS cold and warm Open In delivery
+on:
+  push:
+    branches: [apple-inbox-probe]
+permissions:
+  contents: read
+jobs:
+  picker:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    runs-on: macos-15-intel
+    timeout-minutes: 34
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Send two notes through the system Open In menu
+        run: bash run.sh "${{ matrix.device }}"

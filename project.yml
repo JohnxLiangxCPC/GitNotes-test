@@ -1,0 +1,73 @@
+name: ImportCheck
+options:
+  deploymentTarget:
+    iOS: "15.4"
+settings:
+  base:
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    IPHONEOS_DEPLOYMENT_TARGET: "15.4"
+targets:
+  NoteSource:
+    type: application
+    platform: iOS
+    sources: [Source]
+    info:
+      path: Source/Info.plist
+      properties:
+        CFBundleDisplayName: NoteSource
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.NoteSource
+        GENERATE_INFOPLIST_FILE: NO
+  Picker:
+    type: application
+    platform: iOS
+    sources: [Picker]
+    info:
+      path: Picker/Info.plist
+      properties:
+        CFBundleDisplayName: InboxProbe
+        UILaunchScreen: {}
+        UIFileSharingEnabled: false
+        LSSupportsOpeningDocumentsInPlace: false
+        UISupportsDocumentBrowser: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Markdown
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [net.daringfireball.markdown]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: net.daringfireball.markdown
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeDescription: Markdown
+            UTTypeTagSpecification:
+              public.filename-extension: [md, markdown]
+              public.mime-type: text/markdown
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.Picker
+        GENERATE_INFOPLIST_FILE: NO
+        OTHER_LDFLAGS: "$(inherited) $(SRCROOT)/target/libpicker_check.a"
+  Checks:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Checks]
+    dependencies:
+      - target: NoteSource
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.Checks
+        TEST_TARGET_NAME: NoteSource
+schemes:
+  ImportCheck:
+    build:
+      targets:
+        NoteSource: all
+        Picker: all
+        Checks: [test]
+    test:
+      targets: [Checks]
