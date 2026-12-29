@@ -24,7 +24,7 @@ fn check_denial(err: git2::Error) {
         && err.code() == git2::ErrorCode::GenericError
         && err.class() == git2::ErrorClass::Os
         && (err.message() == reason || err.message().strip_prefix(reason).is_some_and(|s| s.starts_with(':')));
-    println!("REJECT PAT {:?} {:?} WinHTTP-challenge={challenge}", err.code(), err.class());
+    println!("REJECT CREDENTIAL {:?} {:?} WinHTTP-challenge={challenge}", err.code(), err.class());
     assert!(err.code() == git2::ErrorCode::Auth || challenge);
 }
 
@@ -32,21 +32,40 @@ fn run() -> Result<(), git2::Error> {
     let args: Vec<_> = std::env::args().collect();
     let mode = args[1].as_str();
     let url = &args[2];
-    assert!(url.starts_with("https://127.0.0.1:"));
-    let token = io::read_to_string(io::stdin()).unwrap();
+    let ssh = url.starts_with("ssh://git@127.0.0.1:");
+    assert!(ssh || url.starts_with("https://127.0.0.1:"));
+    let secret = io::read_to_string(io::stdin()).unwrap();
     let pin = fs::read(&args[3]).unwrap();
+    let trusted = std::cell::Cell::new(false);
+    let mut credential = Some(secret);
     let mut callbacks = git2::RemoteCallbacks::new();
-    callbacks.certificate_check(move |cert, host| {
-        let matched = cert.as_x509().map(|x| x.data() == pin).unwrap_or(false);
-        println!("TLS leaf match={matched} loopback={}", host == "127.0.0.1");
+    callbacks.certificate_check(|cert, host| {
+        let matched = if ssh {
+            cert.as_hostkey().and_then(|key| key.hash_sha256())
+                .is_some_and(|hash| hash.as_slice() == pin.as_slice())
+        } else {
+            cert.as_x509().is_some_and(|x| x.data() == pin)
+        };
+        println!("Peer key match={matched} loopback={}", host == "127.0.0.1");
         if host != "127.0.0.1" || !matched {
-            return Err(git2::Error::new(git2::ErrorCode::Certificate, git2::ErrorClass::Ssl, "fixture pin"));
+            let class = if ssh { git2::ErrorClass::Ssh } else { git2::ErrorClass::Ssl };
+            return Err(git2::Error::new(git2::ErrorCode::Certificate, class, "fixture pin"));
         }
+        trusted.set(true);
         Ok(git2::CertificateCheckStatus::CertificateOk)
     });
-    let mut credential = Some(token);
-    callbacks.credentials(move |endpoint, _, _| {
+    callbacks.credentials(|endpoint, user, allowed| {
         assert_eq!(endpoint, url);
+        if ssh {
+            assert!(trusted.get(), "SSH credential requested before pin check");
+            assert_eq!(user, Some("git"));
+            assert!(allowed.contains(git2::CredentialType::SSH_KEY));
+            if let Some(passphrase) = credential.take() {
+                return git2::Cred::ssh_key("git", Some(Path::new(&args[4])),
+                                          Path::new(&args[5]), Some(&passphrase));
+            }
+            return Err(git2::Error::new(git2::ErrorCode::Auth, git2::ErrorClass::Ssh, "fixture retry"));
+        }
         if let Some(pat) = credential.take() {
             git2::Cred::userpass_plaintext("fixture", &pat)
         } else {
@@ -94,7 +113,7 @@ fn run() -> Result<(), git2::Error> {
             let mut options = FetchOptions::new();
             options.remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None);
             let result = origin.fetch(&["+refs/heads/main:refs/remotes/origin/main"], Some(&mut options), None);
-            check_denial(result.expect_err("revoked PAT allowed a fetch"));
+            check_denial(result.expect_err("revoked credential allowed a fetch"));
             assert_eq!(repo.refname_to_id(MAIN)?, local);
             assert_eq!(repo.refname_to_id(TRACK)?, before);
             check(&repo, "本機");
@@ -111,7 +130,7 @@ fn run() -> Result<(), git2::Error> {
             options.remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None);
             let result = origin.push(&["refs/heads/main:refs/heads/main"], Some(&mut options));
             if mode == "revoked" {
-                let err = result.expect_err("revoked PAT allowed a push");
+                let err = result.expect_err("revoked credential allowed a push");
                 check_denial(err);
                 assert_eq!(repo.refname_to_id(TRACK)?, before);
             } else {
@@ -121,6 +140,10 @@ fn run() -> Result<(), git2::Error> {
             assert_eq!(repo.refname_to_id(MAIN)?, local);
             check(&repo, "本機");
         }
+    }
+    if ssh {
+        assert_eq!(trusted.get(), mode != "wrong-pin");
+        assert_eq!(credential.is_some(), mode == "wrong-pin");
     }
     println!("PASS {mode}");
     Ok(())

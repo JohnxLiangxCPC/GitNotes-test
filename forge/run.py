@@ -19,8 +19,9 @@ from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization as ser
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import rsa, ed25519
 
+SSH = sys.argv[1:] == ["--ssh"]
 SEED_ONLY = sys.argv[1:] == ["--seed-only"]
 WINDOWS = sys.platform == "win32"
 BIN = Path(__file__).resolve().parent / "target/debug" / ("fixture-https.exe" if WINDOWS else "fixture-https")
@@ -77,7 +78,32 @@ def basic(password):
     return "Basic " + base64.b64encode(("fixture:" + password).encode()).decode()
 
 
-def exercise(base, context, password):
+def keypair(name, passphrase=None):
+    key = ed25519.Ed25519PrivateKey.generate()
+    protection = ser.BestAvailableEncryption(passphrase.encode()) if passphrase else ser.NoEncryption()
+    Path(name).write_bytes(key.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.OpenSSH, protection))
+    Path(name).chmod(0o600)
+    public = key.public_key().public_bytes(ser.Encoding.OpenSSH, ser.PublicFormat.OpenSSH)
+    Path(name + ".pub").write_bytes(public + b"\n")
+    return public
+
+
+def ssh_server(port):
+    public = keypair("host_key")
+    Path("host.sha256").write_bytes(hashlib.sha256(base64.b64decode(public.split()[1])).digest())
+    Path("other.sha256").write_bytes(secrets.token_bytes(32))
+    return f"""DISABLE_SSH = false
+START_SSH_SERVER = true
+BUILTIN_SSH_SERVER_USER = git
+SSH_DOMAIN = 127.0.0.1
+SSH_LISTEN_HOST = 127.0.0.1
+SSH_PORT = {port}
+SSH_LISTEN_PORT = {port}
+SSH_SERVER_HOST_KEYS = {Path('host_key').absolute().as_posix()}
+SSH_SERVER_HOST_KEY_ALGORITHMS = ssh-ed25519"""
+
+
+def exercise(base, context, password, ssh_port):
     url = base + "/fixture/notes.git"
 
     def api(path, payload=None, method=None):
@@ -119,12 +145,33 @@ def exercise(base, context, password):
             raise RuntimeError("peer git " + args[0] + " failed")
         return result.stdout.strip()
 
+    def grant(name):
+        if not SSH:
+            return token(name), None
+        secret = secrets.token_hex(24)
+        public = keypair(name, secret).decode()
+        key_id = api("user/keys", {"title": name, "key": public})["id"]
+        return secret, key_id
+
+    def revoke(name, key_id):
+        path = f"user/keys/{key_id}" if SSH else "users/fixture/tokens/" + name
+        api(path, method="DELETE")
+        if SSH:
+            assert all(item["id"] != key_id for item in api("user/keys"))
+
     def native(stage, secret):
         where = Path("wrong" if stage == "wrong-pin" else "native")
         where.mkdir(exist_ok=True)
         pin = "root.der" if stage == "wrong-pin" else "server.der"
         print("Checking", stage, flush=True)
-        subprocess.run([BIN, stage, url, Path(pin).absolute()], input=secret.encode(),
+        command = [BIN, stage, url, Path(pin).absolute()]
+        if SSH:
+            key = "replacement" if stage == "push" else "initial"
+            host = "other.sha256" if stage == "wrong-pin" else "host.sha256"
+            endpoint = f"ssh://git@127.0.0.1:{ssh_port}/fixture/notes.git"
+            command = [BIN, stage, endpoint, Path(host).absolute(),
+                       Path(key + ".pub").absolute(), Path(key).absolute()]
+        subprocess.run(command, input=secret.encode(),
                        cwd=where, check=True, timeout=45)
         assert all(secret.encode() not in file.read_bytes()
                    for file in (where / ".git").rglob("*") if file.is_file())
@@ -134,7 +181,8 @@ def exercise(base, context, password):
 
     assert api("user/repos", {"name": "notes", "private": True, "default_branch": "main"})["private"]
     denied()
-    peer_token, first = token("peer"), token("initial")
+    peer_token = token("peer")
+    first, first_id = grant("initial")
     Path("peer").mkdir()
     file = Path("peer/測試 🌱.md")
     git("init", "-b", "main")
@@ -152,18 +200,20 @@ def exercise(base, context, password):
             native("wrong-pin", first)
             native("clone", first)
     native("pull", first)
-    api("users/fixture/tokens/initial", method="DELETE")
-    denied(first)
+    revoke("initial", first_id)
+    if not SSH:
+        denied(first)
     native("revoked-fetch", first)
     native("revoked", first)
     assert git("ls-remote", "origin", "refs/heads/main").split()[0] == git("rev-parse", "HEAD")
-    native("push", token("replacement"))
+    replacement, second_id = grant("replacement")
+    native("push", replacement)
     git("pull", "--ff-only", "origin", "main")
     assert file.read_bytes() == note("本機")
     assert git("rev-list", "--count", "HEAD") == b"3"
     print("Peer final", git("rev-parse", "HEAD").decode(), hashlib.sha256(file.read_bytes()).hexdigest(), flush=True)
-    for name in ("replacement", "peer"):
-        api("users/fixture/tokens/" + name, method="DELETE")
+    revoke("replacement", second_id)
+    api("users/fixture/tokens/peer", method="DELETE")
     print("PASS peer fast forward, 3 commits and exact UTF-8 BOM / CRLF bytes", flush=True)
 
 
@@ -173,6 +223,9 @@ def test():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+        with socket.socket() as ssh_sock:
+            ssh_sock.bind(("127.0.0.1", 0))
+            ssh_port = ssh_sock.getsockname()[1]
     base = f"https://127.0.0.1:{port}"
     password = secrets.token_hex(24)
     work = Path.cwd().as_posix()
@@ -195,7 +248,7 @@ HTTP_ADDR = 127.0.0.1
 HTTP_PORT = {port}
 CERT_FILE = {work}/server.pem
 KEY_FILE = {work}/key.pem
-DISABLE_SSH = true
+{ssh_server(ssh_port) if SSH else "DISABLE_SSH = true"}
 OFFLINE_MODE = true
 [repository]
 ROOT = {work}/repos
@@ -230,7 +283,7 @@ MODE = console
                 time.sleep(0.2)
         else:
             raise RuntimeError("Gitea readiness timed out")
-        exercise(base, context, password)
+        exercise(base, context, password, ssh_port)
     finally:
         proc.terminate()
         try:
