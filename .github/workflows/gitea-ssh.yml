@@ -23,7 +23,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: 'python -m pip install --only-binary=:all: cryptography==46.0.3'
+      - run: 'python -m pip install --only-binary=:all: cryptography==46.0.3 bcrypt==4.3.0'
+      - name: Verify encrypted OpenSSH support before building
+        run: python forge/run.py --check-key
       - run: rustc -vV
       - run: cargo build --manifest-path forge/Cargo.toml
       - run: python forge/run.py --ssh

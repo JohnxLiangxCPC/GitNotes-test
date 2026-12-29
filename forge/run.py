@@ -294,11 +294,19 @@ MODE = console
 
 
 if __name__ == "__main__":
-    assert __debug__ and (SEED_ONLY or BIN.is_file())
+    check_key = sys.argv[1:] == ["--check-key"]
+    assert __debug__ and (check_key or SEED_ONLY or BIN.is_file())
     original = Path.cwd()
     with tempfile.TemporaryDirectory() as directory:
         os.chdir(directory)
         try:
-            test()
+            if check_key:
+                phrase = secrets.token_hex(24)
+                public = keypair("sample", phrase)
+                restored = ser.load_ssh_private_key(Path("sample").read_bytes(), phrase.encode())
+                assert restored.public_key().public_bytes(ser.Encoding.OpenSSH, ser.PublicFormat.OpenSSH) == public
+                print("PASS disposable encrypted OpenSSH round trip")
+            else:
+                test()
         finally:
             os.chdir(original)
