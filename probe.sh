@@ -10,27 +10,14 @@ if ! command -v xcodegen >/dev/null; then
     export PATH="$(dirname "$gen"):$PATH"
     xcodegen --version || brew install xcodegen
 fi
-case "$(uname -m)" in
-  arm64) target=aarch64-sim; rust=aarch64-apple-ios-sim; folder=arm64-sim ;;
-  x86_64) target=x86_64; rust=x86_64-apple-ios; folder=x86_64 ;;
-  *) exit 1 ;;
-esac
-rustup target add "$rust"
-npm install --no-audit --no-fund @tauri-apps/cli@2.13.1
-npm run tauri -- ios init --ci --skip-targets-install
-(
-  cd src-tauri/gen/apple
-  sed -i '' '/- sdk: CoreGraphics.framework/a\
-      - sdk: libz.tbd\
-      - sdk: libiconv.tbd
-' project.yml
-  xcodegen generate
-  pod install
-)
-npm run tauri -- ios build --ci --target "$target" --no-sign -- --locked
-app="src-tauri/gen/apple/build/$folder/Simulator Probe.app"
+rustup target add aarch64-apple-ios
+npm install -g pnpm@11.25.0
+pnpm add -D @tauri-apps/cli@2.13.1
+pnpm tauri ios init --ci --skip-targets-install
+grep -E 'libz.tbd|libiconv.tbd' src-tauri/gen/apple/*.xcodeproj/project.pbxproj
+pnpm tauri ios build --ci --target aarch64 --no-sign -- --locked
+ditto -x -k src-tauri/gen/apple/build/arm64/*.ipa "$RUNNER_TEMP/unpacked"
+app="$RUNNER_TEMP/unpacked/Payload/Simulator Probe.app"
 plutil -p "$app/Info.plist"
-xcrun vtool -show-build "$app/Simulator Probe"
-codesign --force --sign - "$app"
-codesign --verify --strict "$app"
-python3 -B launch.py "$app"
+xcrun otool -hvl "$app/Simulator Probe" | grep -A5 'LC_BUILD_VERSION'
+xcrun otool -L "$app/Simulator Probe" | grep -E 'libz\.|libiconv\.'

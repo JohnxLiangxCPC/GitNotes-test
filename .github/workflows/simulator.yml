@@ -1,21 +1,20 @@
-name: Tauri simulator build and startup
+name: Check Tauri ARM64 device linking
 on:
   push:
     branches: [ios-tauri-simulator]
 permissions:
   contents: read
 jobs:
-  simulator:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15]
-    runs-on: ${{ matrix.os }}
+  device:
+    runs-on: macos-15
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: bash probe.sh
