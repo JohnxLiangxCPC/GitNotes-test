@@ -8,10 +8,9 @@ case "$(uname -m)" in
     *) exit 1 ;;
 esac
 echo "Simulator Rust target $target"
-rustup target add "$target" aarch64-apple-ios
+rustup target add "$target"
 export IPHONEOS_DEPLOYMENT_TARGET=15.4
 cargo test --locked --lib
-cargo build --locked --target aarch64-apple-ios
 cargo build --locked --target "$target"
 cp "target/$target/debug/libpicker_check.a" target/libpicker_check.a
 xcodegen generate

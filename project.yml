@@ -51,7 +51,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.Picker
         GENERATE_INFOPLIST_FILE: NO
-        OTHER_LDFLAGS: "$(inherited) $(SRCROOT)/target/libpicker_check.a"
+        OTHER_LDFLAGS: "$(inherited) $(SRCROOT)/target/libpicker_check.a -framework UIKit"
   Checks:
     type: bundle.ui-testing
     platform: iOS
