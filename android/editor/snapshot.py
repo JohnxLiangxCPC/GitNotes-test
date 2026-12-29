@@ -18,6 +18,7 @@ def launch(recover, expected):
     assert "Status: ok" in result.splitlines()
     for _ in range(60):
         lines = adb("logcat", "-d", "-v", "raw", "EditorFixture:I", "*:S").splitlines()
+        lines = [line for line in lines if line != "--------- beginning of main"]
         if lines:
             assert lines == [expected], lines
             pid = adb("shell", "pidof", PACKAGE)
