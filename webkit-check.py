@@ -23,3 +23,17 @@ s=s[:a]+'''      const role = item.kind || "draft";
       }
 ''' + s[b:]
 p.write_text(s)
+
+# The first install on a newly created device may still be waiting for
+# simulator services. Wait for one command, never relaunch a running test.
+p=Path("webview/run.py")
+s=p.read_text()
+for old,new in [
+    ('sim("install", udid, str(app), timeout=180)', 'sim("install", udid, str(app), timeout=420)'),
+    ('sim("launch", udid, identifier, mode, nonce)', 'sim("launch", udid, identifier, mode, nonce, timeout=300)'),
+    ('deadline = monotonic() + 80', 'deadline = monotonic() + 180'),
+]:
+    assert s.count(old) == 1
+    s=s.replace(old,new)
+compile(s,str(p),"exec")
+p.write_text(s)
