@@ -38,6 +38,9 @@ print("Installed test APK", sha256(apk.read_bytes()).hexdigest(), flush=True)
 def wait(name):
     until = time.monotonic() + 70
     while time.monotonic() < until:
+        if "files" not in shell("run-as", package, "ls").split():
+            time.sleep(.4)
+            continue
         files = shell("run-as", package, "ls", "files").split()
         if "failure" in files:
             raise RuntimeError(shell("run-as", package, "cat", "files/failure"))
