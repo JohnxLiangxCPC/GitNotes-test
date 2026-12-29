@@ -592,6 +592,15 @@ async function checkSize() {
   report("manifest-" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""));
   if (!first) {
     report("intact-after-restart");
+    const draft = targets.find(row => !row.kind);
+    // A still-held lock must block deletion even with the correct text.
+    await navigator.locks.request("gitnotes.recovery." + draft.id, async () => {
+      let busy = false;
+      try { await removeDraft(draft, changed); }
+      catch (e) { busy = e.message.startsWith("其他視窗"); }
+      if (!busy || await readDraft(draft) !== changed) throw Error();
+    });
+    report("active-retained");
     for (const item of targets) await removeDraft(item, await readDraft(item));
     const rest = await listDrafts();
     if (rest.length !== 1 || rest[0].id !== old.id || await readDraft(old) !== input)

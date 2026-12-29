@@ -17755,10 +17755,12 @@ function w2(e) {
 async function T2(e, t) {
 	if (S2(e)) throw Error("目前筆記仍在使用這份救援草稿");
 	if (e.kind === "snapshot" || !navigator.locks) return O2(e, t);
-	await navigator.locks.request(C2(e.id), { ifAvailable: !0 }, async (n) => {
-		if (!n) throw Error("其他視窗仍在使用這份救援草稿，請先關閉該筆記再試。");
-		await O2(e, t);
-	});
+	for (let n = 0; n < 2; n++) if (await navigator.locks.request(C2(e.id), { ifAvailable: !0 }, async (n) => {
+		if (!n) return !1;
+		if (S2(e)) throw Error("目前筆記仍在使用這份救援草稿");
+		return await O2(e, t), !0;
+	})) return;
+	throw Error("其他視窗仍在使用這份救援草稿，請先關閉該筆記再試。");
 }
 var E2 = /* @__PURE__ */ new WeakMap();
 async function D2(e, t, n) {

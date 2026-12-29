@@ -23,35 +23,3 @@ s=s[:a]+'''      const role = item.kind || "draft";
       }
 ''' + s[b:]
 p.write_text(s)
-# Record only lock state, never note text or lock names. Keep the original
-# rejection requirement even if the first check reports a busy owner.
-s=s.replace('      if (outcome !== "stale") {','''      if (outcome === "busy" && navigator.locks) {
-        const manager = navigator.locks;
-        const key = "gitnotes.recovery." + item.id;
-        const probe = name => manager.request(name, {ifAvailable:true}, lock => Boolean(lock));
-        for (const delay of [0, 50, 500]) {
-          if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-          const state = await manager.query();
-          const held = state.held.filter(lock => lock.name === key).length;
-          const pending = state.pending.filter(lock => lock.name === key).length;
-          const control = await probe("fixture-free");
-          const available = await probe(key);
-          report(["diag", delay, held, pending, control, available].join("-"));
-          if (available) {
-            try { await removeDraft(item, reviews[index]); outcome = "returned"; }
-            catch (e) {
-              if (e.message.startsWith("救援版本已變更")) outcome = "stale";
-            }
-            if (outcome !== "busy") break;
-          }
-        }
-      }
-      if (outcome !== "stale") {''')
-p.write_text(s)
-p=Path("webview/run.py")
-s=p.read_text().replace('    events = data["events"]','''    events = data["events"]
-    diagnostics = [item for item in events if re.fullmatch(r"diag-[0-9]+-[0-9]+-[0-9]+-(true|false)-(true|false)", item)]
-    if diagnostics:
-        print("LOCK STATE delay, held, pending, free control, target", *diagnostics, flush=True)
-        events = [item for item in events if item not in diagnostics]''')
-p.write_text(s)

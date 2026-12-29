@@ -176,7 +176,7 @@ def size_plan():
     body = "\ufeff# 版本 🌱  \r\n\r\n第二行 e\u0301  ".encode()
     return [
         ("size", ["incorrect-size", "new-snapshot", "hint-present", "both-refused", "manifest", receipt(body)]),
-        ("size", ["hint", "manifest", "intact-after-restart", "fresh-delete", receipt(body)]),
+        ("size", ["hint", "manifest", "intact-after-restart", "active-retained", "fresh-delete", receipt(body)]),
     ]
 
 
