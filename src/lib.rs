@@ -28,7 +28,7 @@ fn check(file: &Path, docs: &Path, sequence: usize) -> &'static str {
 pub extern "C" fn run_receiver() {
     use std::{fs::OpenOptions, io::Write};
     use tao::{
-        event::Event,
+        event::{Event, StartCause},
         event_loop::{ControlFlow, EventLoop},
         window::WindowBuilder,
     };
@@ -38,13 +38,27 @@ pub extern "C" fn run_receiver() {
         .create(true)
         .open(docs.join("events"))
         .unwrap();
-    let events = EventLoop::new();
-    let window = WindowBuilder::new().build(&events).unwrap();
-    let mut sequence = 0;
     writeln!(log, "start {}", std::process::id()).unwrap();
-    events.run(move |event, _, flow| {
-        let _ = &window;
+    let panic_log = log.try_clone().unwrap();
+    std::panic::set_hook(Box::new(move |panic| {
+        let mut output = &panic_log;
+        if let Some(loc) = panic.location() {
+            let source = Path::new(loc.file()).file_name().unwrap_or_default();
+            let _ = writeln!(output, "panic {:?}:{}", source, loc.line());
+        }
+    }));
+    let events = EventLoop::new();
+    writeln!(log, "loop").unwrap();
+    let mut window = None;
+    let mut sequence = 0;
+    events.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
+        if let Event::NewEvents(StartCause::Init) = event {
+            writeln!(log, "ready").unwrap();
+            window = Some(WindowBuilder::new().build(target).unwrap());
+            writeln!(log, "window").unwrap();
+        }
+        let _ = &window;
         if let Event::Opened { urls } = event {
             let status = match urls.as_slice() {
                 [url]
