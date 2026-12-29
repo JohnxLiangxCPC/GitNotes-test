@@ -3,7 +3,7 @@ use tauri::Manager;
 #[tauri::command]
 fn ready(app: tauri::AppHandle, value: String) -> String {
     assert_eq!(value, "webview");
-    let path = app.path().document_dir().unwrap().join("roundtrip");
+    let path = app.path().app_local_data_dir().unwrap().join("roundtrip");
     let repo = git2::Repository::init(path).unwrap();
     let data = "模擬器測試\n".as_bytes();
     if repo.is_empty().unwrap() {
@@ -29,10 +29,17 @@ fn ready(app: tauri::AppHandle, value: String) -> String {
     }
 }
 
+#[tauri::command]
+fn seen(app: tauri::AppHandle, value: String) {
+    let token = format!("{} {value}", std::process::id());
+    let file = app.path().document_dir().unwrap().join("checked.txt");
+    std::fs::write(file, token).unwrap();
+}
+
 #[tauri::mobile_entry_point]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![ready])
+        .invoke_handler(tauri::generate_handler![ready, seen])
         .run(tauri::generate_context!())
         .unwrap();
 }
