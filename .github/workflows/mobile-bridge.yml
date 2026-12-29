@@ -1,7 +1,7 @@
-name: Android editor and file recovery
+name: Android keyboard and caret
 on:
   push:
-    branches: [android-snapshot-roundtrip]
+    branches: [android-keyboard-rotation]
 permissions:
   contents: read
 jobs:
@@ -16,5 +16,5 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Force-stop between save, external edit rejection and recovery
+      - name: Check last line with visible keyboard in both orientations
         run: bash android/test.sh ${{ matrix.api }}
