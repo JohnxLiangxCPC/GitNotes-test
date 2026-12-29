@@ -1,0 +1,62 @@
+name: Cross-built Gitea SSH on Windows
+on:
+  push:
+    branches: [windows-gnu-gitea]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          rustup target add x86_64-pc-windows-gnu
+          rustc -vV
+      - working-directory: forge
+        run: |
+          cargo tree --target x86_64-pc-windows-gnu -e features -i libssh2-sys
+          cargo build --locked --release --target x86_64-pc-windows-gnu
+          cd target/x86_64-pc-windows-gnu/release
+          x86_64-w64-mingw32-objdump -p fixture-https.exe | grep 'DLL Name'
+          sha256sum fixture-https.exe > fixture.sha256
+          cat fixture.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gnu-test
+          path: |
+            forge/target/x86_64-pc-windows-gnu/release/fixture-https.exe
+            forge/target/x86_64-pc-windows-gnu/release/fixture.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  check:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: 'python -m pip install --only-binary=:all: cryptography==46.0.3 bcrypt==4.3.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: gnu-test
+          path: forge/target/debug
+      - name: Verify same-run binary
+        shell: bash
+        working-directory: forge/target/debug
+        run: sha256sum -c fixture.sha256
+      - run: python forge/run.py --check-key
+      - run: python forge/run.py --ssh
