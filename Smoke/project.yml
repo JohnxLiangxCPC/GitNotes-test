@@ -1,0 +1,36 @@
+name: Smoke
+options:
+  deploymentTarget:
+    iOS: "15.4"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+targets:
+  Host:
+    platform: iOS
+    type: application
+    sources: [Host]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.simulator-host
+  Checks:
+    platform: iOS
+    type: bundle.ui-testing
+    sources: [Checks]
+    dependencies:
+      - target: Host
+    settings:
+      base:
+        TEST_TARGET_NAME: Host
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.simulator-checks
+schemes:
+  Smoke:
+    build:
+      targets:
+        Host: all
+        Checks: [test]
+    test:
+      targets: [Checks]
