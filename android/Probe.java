@@ -27,7 +27,7 @@ public final class Probe extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         final int phase = getIntent().getIntExtra("phase", 0);
-        if (started || phase < 1 || phase > 3) throw new IllegalStateException();
+        if (started || phase < 1 || phase > 3) throw new IllegalStateException("unexpected duplicate or invalid phase");
         started = true;
         final File dir = getFilesDir();
         final String input;
@@ -82,7 +82,7 @@ public final class Probe extends Activity {
                 String value = msg.message();
 
                 if (value.startsWith("test-result:")) {
-                    if (received) throw new IllegalStateException();
+                    if (received) throw new IllegalStateException("repeated editor reply");
                     received = true;
                     String result = new String(Base64.decode(value.substring(12), Base64.DEFAULT),
                                                StandardCharsets.UTF_8);

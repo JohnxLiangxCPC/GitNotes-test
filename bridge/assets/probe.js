@@ -48,7 +48,7 @@ async function run() {
   check(from >= 0, "selection");
   view.dispatch({selection: {anchor: from, head: from + 2}});
   view.focus();
-  await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 20)));
+  await new Promise(resolve => setTimeout(resolve, 80));
   check(document.execCommand("insertText", false, step === "save" ? "新版" : "草稿"), "input");
   // The editing command can return before CodeMirror reads the DOM mutation.
   let deadline;

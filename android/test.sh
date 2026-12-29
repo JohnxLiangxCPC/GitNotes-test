@@ -29,7 +29,7 @@ if [[ ! -w /dev/kvm ]]; then
 fi
 emulator -accel-check
 emulator -avd storage -no-window -no-audio -no-metrics -no-snapshot -gpu swiftshader_indirect \
-    -no-boot-anim -memory 3072 -cores 2 -skin 720x1280 -accel on -port 5580 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+    -no-boot-anim -memory 4096 -cores 2 -skin 720x1280 -accel on -port 5580 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 device=(adb -s emulator-5580)
 cleanup() {
@@ -62,6 +62,8 @@ done
 "${device[@]}" shell getprop ro.product.cpu.abi
 [[ "$("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" = "$api" ]]
 "${device[@]}" shell input keyevent 82
+# Wait for first-boot configuration changes and WebView provider preparation.
+sleep 25
 if ! python3 android/run.py "$api" "$RUNNER_TEMP/probe.apk"; then
   if [[ "$api" = 36 ]]; then
     timeout 15 "${device[@]}" shell dumpsys activity exit-info dev.note.storageprobe | head -50 || true

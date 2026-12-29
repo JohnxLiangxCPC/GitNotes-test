@@ -52,7 +52,7 @@ for phase in (1, 2, 3):
     start = shell('am', 'start', '-W', '--user', '0', '-n', package + '/.Probe',
                   '--ei', 'phase', str(phase))
     assert 'Status: ok' in start, start
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         entries = shell('run-as', package, 'ls', 'files').split()
         if 'failure' in entries:
@@ -62,7 +62,7 @@ for phase in (1, 2, 3):
             break
         time.sleep(.5)
     else:
-        print(shell('logcat', '-d', '-s', 'EditorFixture:I', 'EditorProgress:I')[-500:])
+        print(shell('logcat', '-d', '-s', 'EditorFixture:I', 'EditorProgress:I')[-1200:])
         raise TimeoutError(phase)
     pid = shell('run-as', package, 'cat', f'files/done{phase}')
     assert pid.isdigit() and pid not in pids and pid == shell('pidof', package)
