@@ -1,7 +1,7 @@
-name: Android upgrade UID continuity
+name: Android package upgrade and WebView storage isolation
 on:
   push:
-    branches: [android-upgrade-uid]
+    branches: [android-webview-origin-upgrade]
 permissions:
   contents: read
 jobs:

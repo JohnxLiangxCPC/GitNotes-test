@@ -29,6 +29,20 @@ assert "package:android" in packages and "package:" + package not in packages
 print("Page size", shell("getconf", "PAGE_SIZE"), flush=True)
 nonce = secrets.token_hex(16)
 raw = ("\ufeff# 日記 🌱  \r\n\r\n" + nonce + "\r\ne\u0301\t  ").encode()
+def receipt(pid, expected):
+    for _ in range(90):
+        logs = shell("logcat", "-d", "-v", "raw", "-s", "StorageProbe:I")
+        found = re.search(r"^" + pid + r" ([0-9.]+) (.*)$", logs, re.M)
+        if found:
+            assert found[2] == expected, found[2]
+            print('WebView', found[1], 'PID', pid, expected, flush=True)
+            return
+        sleep(.4)
+    raise RuntimeError("Missing WebView receipt")
+
+draft = ("\ufeff# 草稿 🌙  \r\n" + nonce + "\r\ne\u0301\t  ").encode()
+expected = f"restored {len(draft)} {sha256(draft).hexdigest()}"
+
 first = None
 pids = set()
 for name, rejection in [("baseline", None), ("equal", None),
@@ -81,4 +95,18 @@ for name, rejection in [("baseline", None), ("equal", None),
     assert int(match[1]) == first and int(match[2]) == len(raw) and match[3] == sha256(raw).hexdigest()
     print("PASS", name, rejection or "installed", pid, first, len(raw), match[3][:12],
           "active APK", sha256(installed).hexdigest()[:12], flush=True)
+    receipt(pid, expected)
     shell("am", "force-stop", package)
+
+# Same package and database name. Only the WebView origin changes.
+for alternate in [True, False]:
+    start = shell("am", "start", "-W", "-n", package + "/.Check",
+                  "--ez", "control", str(alternate).lower())
+    assert "Status: ok" in start, start
+    pid = shell("pidof", package)
+    assert pid.isdecimal() and pid not in pids
+    pids.add(pid)
+    assert shell("ps", "-o", "UID", "-p", pid).split() == ["UID", str(uid)]
+    receipt(pid, "isolated" if alternate else expected)
+    shell("am", "force-stop", package)
+print("PASS isolated HTTPS and restored original HTTP database")
