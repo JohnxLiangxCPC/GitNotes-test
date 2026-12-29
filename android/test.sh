@@ -56,5 +56,11 @@ done
 [[ "$("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" = "$api" ]]
 "${device[@]}" shell dumpsys webviewupdate | grep 'Current WebView package'
 "${device[@]}" shell input keyevent 82
+# sys.boot_completed can precede display and locale initialization. Let the
+# first boot settle before installing the test APK. Keep the single Activity
+# assertion and both cold process launches unchanged.
+if [[ "$api" = 36 ]]; then
+  sleep 40
+fi
 export EDITOR_CI_FOCUS=1
 python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario size
