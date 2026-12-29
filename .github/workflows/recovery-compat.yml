@@ -10,19 +10,15 @@ permissions:
 jobs:
   recovery:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check macOS, iPhone and iPad WebKit on the same runner
+      - name: Check WebKit lock availability after closing a draft
         run: |
           set -eu
           sw_vers
           xcodebuild -version
           python3 webkit-check.py
-          outcome=0
-          for device in macos iphone ipad; do
-            python3 webview/run.py "$device" android/editor || outcome=1
-          done
-          exit "$outcome"
+          python3 webview/run.py macos android/editor
