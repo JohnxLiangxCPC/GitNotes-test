@@ -153,6 +153,7 @@ def exercise(adb, apk, scenario="background"):
         if scenario == "size":
             expected = receipt("\ufeff# 救援 🌱  \r\n\r\n第二行 e\u0301  ".encode())
             pids = set()
+            manifest = None
             for phases in (["incorrect-size", "new-snapshot", "independent-draft", expected],
                            ["intact-after-restart", expected]):
                 status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity", "--ez", "size", "true")
@@ -161,7 +162,14 @@ def exercise(adb, apk, scenario="background"):
                 require(pid.isdecimal() and pid not in pids, "fresh process")
                 pids.add(pid)
                 events = wait_for(adb, pid, expected)
-                require(events == phases, "metadata checkpoints")
+                info = [item for item in events if re.fullmatch("manifest-[0-9a-f]{64}", item)]
+                require(len(info) == 1, "single manifest")
+                if manifest is not None:
+                    require(info == manifest, "identical IDs, revisions and sizes after restart")
+                manifest = info
+                hints = [item for item in events if item in ("hint-present", "hint-missing")]
+                require(len(hints) == 1, "storage diagnostic")
+                require([item for item in events if item not in info + hints] == phases, "metadata checkpoints")
                 await_focus(adb, pid)
                 print("SIZE", pid, events, flush=True)
                 adb("shell", "am", "force-stop", PACKAGE)

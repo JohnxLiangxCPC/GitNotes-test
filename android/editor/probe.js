@@ -545,17 +545,25 @@ async function checkSize() {
     restored.dispose();
   }
   const rows = await listDrafts();
-  const old = rows.find(item => item.id === localStorage.getItem("first"));
+  const old = rows.find(item => item.bytes === input.length);
+  const hint = localStorage.getItem("first");
+  if (hint !== null && old?.id !== hint) return report("failed-id");
+  if (first && hint === null) return report("failed-first-id");
+  report(hint === null ? "hint-missing" : "hint-present");
   if (rows.length !== 3 || old?.bytes !== input.length || old.kind !== "snapshot" ||
-      rows.filter(item => item.kind === "snapshot").length !== 2) throw Error();
+      rows.filter(item => item.kind === "snapshot").length !== 2) return report("failed-list");
   let draft;
   for (const item of rows) {
     const text = await readDraft(item);
     if (text !== input || item.name !== name || item.bodyCrc32 === undefined ||
-        checksumMismatch(item, text) || (item !== old && item.bytes !== bytes)) throw Error();
+        checksumMismatch(item, text) || (item !== old && item.bytes !== bytes)) return report("failed-metadata");
     if (!item.kind) draft = text;
   }
   if (!draft) throw Error();
+  // Compare all three durable records on the host without trusting a second storage backend.
+  const manifest = rows.map(r => [r.id, r.revision, r.kind, r.bytes, r.bodyCrc32, r.timestamp]).sort();
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(manifest)));
+  report("manifest-" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""));
   report(first ? "independent-draft" : "intact-after-restart");
   await receipt(draft);
 }
