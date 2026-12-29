@@ -13,12 +13,9 @@ final class OpenTests: XCTestCase {
             XCTAssertTrue(button.waitForExistence(timeout: 35))
             button.tap()
             let target = NSPredicate(format: "label CONTAINS[c] 'InboxProbe' OR label CONTAINS[c] 'Picker'")
-            func lookup(_ app: XCUIApplication, timeout: TimeInterval) -> XCUIElement? {
-                let item = app.descendants(matching: .any).matching(target).firstMatch
-                return item.waitForExistence(timeout: timeout) && item.isHittable ? item : nil
-            }
-            let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            guard let item = lookup(source, timeout: 30) ?? lookup(board, timeout: 6) else {
+            // SpringBoard also exposes a return-to-app breadcrumb with this label.
+            let item = source.staticTexts.matching(target).firstMatch
+            guard item.waitForExistence(timeout: 35) && item.isHittable else {
                 for line in source.debugDescription.split(separator: "\n").filter({ !$0.contains("Other,") }).prefix(50) {
                     print("SHEET \(line.prefix(160))")
                 }
@@ -29,9 +26,12 @@ final class OpenTests: XCTestCase {
             item.tap()
             XCTAssertTrue(receiver.wait(for: .runningForeground, timeout: 45))
             sleep(3)
-            print("RECEIVED \(index)")
+            print("FOREGROUND \(index)")
             if index == 0 {
-                source.activate()
+                // Start a new sender presentation without touching the receiver.
+                source.terminate()
+                source.launchArguments = []
+                source.launch()
                 XCTAssertTrue(source.wait(for: .runningForeground, timeout: 15))
                 print("BACKGROUND_STATE \(receiver.state.rawValue)")
             }
