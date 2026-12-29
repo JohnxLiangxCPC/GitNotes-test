@@ -13,7 +13,9 @@ def sim(*args):
 binary = Path(sys.argv[1]).resolve(strict=True)
 devices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
 failed = []
-for family in ("iPhone", "iPad"):
+retry = sys.argv[2:] == ["--ipad-https"]
+assert retry or len(sys.argv) == 2
+for family in (("iPad",) if retry else ("iPhone", "iPad")):
     choices = [(tuple(map(int, key.split(".iOS-")[1].split("-"))), item["name"], item["udid"])
                for key, items in devices.items() if ".iOS-" in key for item in items
                if item["state"] == "Shutdown" and item["name"].startswith(family)]
@@ -22,7 +24,7 @@ for family in ("iPhone", "iPad"):
     try:
         sim("bootstatus", device, "-b")
         env = dict(os.environ, FIXTURE_SIMULATOR=device, FIXTURE_BINARY=str(binary))
-        for method in ("https", "ssh"):
+        for method in (("https",) if retry else ("https", "ssh")):
             print("Starting", family, method, flush=True)
             args = [sys.executable, "-u", "forge/run.py"]
             if method == "ssh":

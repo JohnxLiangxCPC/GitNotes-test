@@ -38,7 +38,7 @@ def download():
     path = Path("gitea.exe" if WINDOWS else "gitea").absolute()
     url = f"https://github.com/go-gitea/gitea/releases/download/v1.24.6/gitea-1.24.6-{platform}"
     digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=90) as response, path.open("wb") as output:
+    with urllib.request.urlopen(url, timeout=180) as response, path.open("wb") as output:
         while data := response.read(1024 * 1024):
             output.write(data)
             digest.update(data)
@@ -281,7 +281,8 @@ MODE = console
             raise RuntimeError("Gitea setup failed at " + args[0])
     proc = subprocess.Popen([exe, "web", *opt], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        for attempt in range(100):
+        deadline = time.monotonic() + (120 if os.environ.get("FIXTURE_SIMULATOR") else 20)
+        while time.monotonic() < deadline:
             if proc.poll() is not None:
                 raise RuntimeError("Gitea stopped")
             try:
