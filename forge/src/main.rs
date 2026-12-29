@@ -59,10 +59,11 @@ fn run() -> Result<(), git2::Error> {
         if ssh {
             assert!(trusted.get(), "SSH credential requested before pin check");
             assert_eq!(user, Some("git"));
-            assert!(allowed.contains(git2::CredentialType::SSH_KEY));
+            assert!(allowed.contains(git2::CredentialType::SSH_MEMORY));
             if let Some(passphrase) = credential.take() {
-                return git2::Cred::ssh_key("git", Some(Path::new(&args[4])),
-                                          Path::new(&args[5]), Some(&passphrase));
+                let pem = fs::read_to_string(&args[4]).expect("read disposable key");
+                println!("Checking in-memory key without a public-key file");
+                return git2::Cred::ssh_key_from_memory("git", None, &pem, Some(&passphrase));
             }
             return Err(git2::Error::new(git2::ErrorCode::Auth, git2::ErrorClass::Ssh, "fixture retry"));
         }

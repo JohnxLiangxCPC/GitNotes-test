@@ -170,7 +170,7 @@ def exercise(base, context, password, ssh_port):
             host = "other.sha256" if stage == "wrong-pin" else "host.sha256"
             endpoint = f"ssh://git@127.0.0.1:{ssh_port}/fixture/notes.git"
             command = [BIN, stage, endpoint, Path(host).absolute(),
-                       Path(key + ".pub").absolute(), Path(key).absolute()]
+                       Path(key).absolute()]
         subprocess.run(command, input=secret.encode(),
                        cwd=where, check=True, timeout=45)
         assert all(secret.encode() not in file.read_bytes()
