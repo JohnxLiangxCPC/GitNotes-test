@@ -1,0 +1,12 @@
+{
+  "build": {"frontendDist": "../www"},
+  "bundle": {"active": false, "icon": ["icons/icon.png"]},
+  "productName": "Simulator Probe",
+  "identifier": "org.example.probe",
+  "version": "0.1.0",
+  "app": {
+    "withGlobalTauri": true,
+    "security": {"csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost"},
+    "windows": [{"title": "Simulator Probe"}]
+  }
+}
