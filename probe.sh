@@ -8,7 +8,7 @@ if [ "$kind" = macos ]; then
   command=("$PWD/target/debug/credential-probe")
 else
   test "$kind" = iPhone || test "$kind" = iPad
-  test -x "$SIM_PROBE"
+  test -x "$SIM_PROBE/Probe"
   os=ios
   export SIMCTL_CHILD_PROBE_ID=$PROBE_ID
   xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
@@ -26,7 +26,8 @@ PY
 )
   trap 'xcrun simctl shutdown "$udid"' EXIT
   xcrun simctl bootstatus "$udid" -b
-  command=(xcrun simctl spawn "$udid" "$SIM_PROBE")
+  python3 -I launch.py "$udid" "$SIM_PROBE"
+  exit 0
 fi
 run_phase() {
   "${command[@]}" "$1" | tee "$RUNNER_TEMP/$kind.log" || return 1

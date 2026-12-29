@@ -31,7 +31,7 @@ fn main() {
     let updated = "sample 更新 e\u{301}";
     let controls =
         || matches_value(&b, "synthetic B") && matches_value(&other, "synthetic archive");
-    let phase = std::env::args().nth(1).unwrap();
+    let phase = std::env::var("PROBE_PHASE").unwrap_or_else(|_| std::env::args().nth(1).unwrap());
     match phase.as_str() {
         "empty" => assert!(entries.into_iter().all(absent)),
         "store" => {

@@ -8,3 +8,6 @@ publish = false
 keyring = { version = "=3.6.3", features = ["windows-native", "apple-native"] }
 sha2 = "=0.10.9"
 zeroize = "=1.9.2"
+
+[lib]
+crate-type = ["staticlib"]
