@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import UIKit
 import SwiftUI
 
@@ -31,6 +32,13 @@ final class Sender: UIViewController {
             stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
+        let types = names.map { name -> String in
+            let ext = (name as NSString).pathExtension
+            let type = UTType(filenameExtension: ext)?.identifier ?? "unknown"
+            let all = UTType.types(tag: ext, tagClass: .filenameExtension, conformingTo: nil)
+            return "\(ext) \(type) " + all.map { $0.identifier }.joined(separator: ",")
+        }
+        try! types.joined(separator: "\n").write(to: root.appendingPathComponent("types"), atomically: true, encoding: .utf8)
         for (idx, name) in names.enumerated() {
             let note = root.appendingPathComponent(name)
             let data = Data(texts[idx].utf8)
@@ -47,7 +55,15 @@ final class Sender: UIViewController {
     }
 
     @objc private func send(_ button: UIButton) {
-        let interaction = UIDocumentInteractionController(url: root.appendingPathComponent(names[button.tag]))
+        let file = root.appendingPathComponent(names[button.tag])
+        if ProcessInfo.processInfo.arguments.contains("--share") {
+            let activity = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            activity.popoverPresentationController?.sourceView = button
+            activity.popoverPresentationController?.sourceRect = button.bounds
+            present(activity, animated: true)
+            return
+        }
+        let interaction = UIDocumentInteractionController(url: file)
         interaction.uti = "net.daringfireball.markdown"
         sheet = interaction
         if !interaction.presentOpenInMenu(from: button.bounds, in: button, animated: true) {

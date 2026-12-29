@@ -55,14 +55,15 @@ python3 - "$root" "$source" <<'PY'
 import hashlib,re,sys
 from pathlib import Path
 app,source=map(Path,sys.argv[1:])
+print((source/"Documents/types").read_text())
+for filename,text in [("中文 #1.md","\ufeff# 中文 📝  \r\n第二行\r\n"),("筆記 #2.markdown","# 筆記2\n\n🚲\n")]:
+    data=(source/"Documents"/filename).read_bytes()
+    assert data==text.encode()
+    print("ORIGINAL",hashlib.sha256(data).hexdigest())
 event=(app/"Documents/events").read_text()
 print(event)
 assert re.fullmatch(r'start [0-9]+\nloop\nready\nwindow\nopen 0 (tmp|documents)\nopen 1 (tmp|documents)\n',event)
 for path in [app/"Documents/Inbox",app/"tmp/org.example.Picker-Inbox"]:
     assert not path.exists() or not list(path.iterdir())
-for filename,text in [("中文 #1.md","\ufeff# 中文 📝  \r\n第二行\r\n"),("筆記 #2.markdown","# 筆記2\n\n🚲\n")]:
-    data=(source/"Documents"/filename).read_bytes()
-    assert data==text.encode()
-    print("ORIGINAL",hashlib.sha256(data).hexdigest())
 PY
 exit "$result"
