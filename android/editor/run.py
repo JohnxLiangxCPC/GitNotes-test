@@ -155,7 +155,7 @@ def exercise(adb, apk, scenario="background"):
             pids = set()
             manifest = None
             for phases in (["incorrect-size", "new-snapshot", "both-refused", expected],
-                           ["intact-after-restart", "fresh-delete", expected]):
+                           ["intact-after-restart", "active-retained", "fresh-delete", expected]):
                 status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity", "--ez", "size", "true")
                 require("Status: ok" in status.splitlines(), "size test launch")
                 pid = adb("shell", "pidof", PACKAGE)
@@ -179,7 +179,7 @@ def exercise(adb, apk, scenario="background"):
                 print("SIZE", pid, events, flush=True)
                 adb("shell", "am", "force-stop", PACKAGE)
                 require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "process exit")
-            print("PASS stale deletes refused, changed bodies reloaded, fresh deletes accepted")
+            print("PASS stale deletes refused, changed bodies reloaded, busy draft retained, fresh deletes accepted")
             return
         if scenario == "inspect":
             from inspect_ui import observe
