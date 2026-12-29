@@ -11,7 +11,7 @@ from zipfile import ZipFile
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
 IME_FINISH = {"ime": "saved-2", "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
-SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
+SCENARIOS = ("size", "inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
 
 
 def receipt(data):
@@ -150,6 +150,24 @@ def exercise(adb, apk, scenario="background"):
     confirm_install(install)
     verify_install(adb, digest)
     try:
+        if scenario == "size":
+            expected = receipt("\ufeff# 救援 🌱  \r\n\r\n第二行 e\u0301  ".encode())
+            pids = set()
+            for phases in (["incorrect-size", "new-snapshot", "independent-draft", expected],
+                           ["intact-after-restart", expected]):
+                status = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity", "--ez", "size", "true")
+                require("Status: ok" in status.splitlines(), "size test launch")
+                pid = adb("shell", "pidof", PACKAGE)
+                require(pid.isdecimal() and pid not in pids, "fresh process")
+                pids.add(pid)
+                events = wait_for(adb, pid, expected)
+                require(events == phases, "metadata checkpoints")
+                await_focus(adb, pid)
+                print("SIZE", pid, events, flush=True)
+                adb("shell", "am", "force-stop", PACKAGE)
+                require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "process exit")
+            print("PASS original retained, two independent copies and restart")
+            return
         if scenario == "inspect":
             from inspect_ui import observe
             observe(adb)

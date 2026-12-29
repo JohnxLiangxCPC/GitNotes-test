@@ -508,8 +508,61 @@ async function inspect() {
   report("loaded");
 }
 
+async function checkSize() {
+  const input = "\ufeff# 救援 🌱  \r\n\r\n第二行 e\u0301  ";
+  const bytes = new Blob([input]).size;
+  const file = { name, ...parseText(input) };
+  const view = createEditor(container, () => report("failed-edit"), file.doc);
+  const track = data => trackDraft(view, data, value => {
+    if (value !== "saved") report("failed-status");
+  }, failed => { if (failed) report("failed-snapshot"); });
+  const first = !(await listDrafts()).length;
+  if (first) {
+    const tracker = track(file);
+    if (!await tracker.snapshot() || await tracker.snapshot()) throw Error();
+    const [record] = await listDrafts();
+    if (record.bytes !== bytes || bytes === input.length) throw Error();
+    // Change just the byte count, leaving the revision, checksum and text untouched.
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("gitnotes-recovery");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tx = db.transaction("notes", "readwrite");
+    tx.objectStore("notes").put({...record, bytes: input.length});
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    localStorage.setItem("first", record.id);
+    report("incorrect-size");
+    if (!await tracker.snapshot() || await tracker.snapshot()) throw Error();
+    tracker.dispose();
+    report("new-snapshot");
+    const restored = track({...file, recoverySource: record.id});
+    if (!await restored.flush()) throw Error();
+    restored.dispose();
+  }
+  const rows = await listDrafts();
+  const old = rows.find(item => item.id === localStorage.getItem("first"));
+  if (rows.length !== 3 || old?.bytes !== input.length || old.kind !== "snapshot" ||
+      rows.filter(item => item.kind === "snapshot").length !== 2) throw Error();
+  let draft;
+  for (const item of rows) {
+    const text = await readDraft(item);
+    if (text !== input || item.name !== name || item.bodyCrc32 === undefined ||
+        checksumMismatch(item, text) || (item !== old && item.bytes !== bytes)) throw Error();
+    if (!item.kind) draft = text;
+  }
+  if (!draft) throw Error();
+  report(first ? "independent-draft" : "intact-after-restart");
+  await receipt(draft);
+}
+
 async function run() {
   switch (location.hash) {
+    case "#size": return checkSize();
     case "#inspect": return inspect();
     case "#clipboard": return editClipboard();
     case "#ime":

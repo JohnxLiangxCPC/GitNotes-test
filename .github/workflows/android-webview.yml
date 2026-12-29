@@ -1,7 +1,7 @@
-name: Android multiline recovery
+name: Android recovery metadata
 on:
   push:
-    branches: [android-multiline-webview]
+    branches: [android-recovery-size]
     paths:
       - 'android/**'
       - '.github/workflows/android-webview.yml'
