@@ -30,12 +30,46 @@ fn take(state: State<Mutex<Inbox>>) -> String {
 }
 
 #[tauri::command]
-fn confirm(app: tauri::AppHandle, state: State<Mutex<Inbox>>, text: String) {
+fn confirm(app: tauri::AppHandle, state: State<Mutex<Inbox>>, text: String, edited: String) {
     let mut inbox = state.lock().unwrap();
     let path = inbox.opened.take().unwrap();
     assert_eq!(text.as_bytes(), fs::read(&path).unwrap());
     inbox.count += 1;
+    let folder = path.parent().unwrap();
+    let name = std::path::Path::new(path.file_name().unwrap());
+    let repo = git2::Repository::open(folder).unwrap();
+    let parent = repo.head().unwrap().peel_to_commit().unwrap();
+    let blob = parent.tree().unwrap().get_path(name).unwrap().id();
+    assert_eq!(repo.find_blob(blob).unwrap().content(), text.as_bytes());
+    let mut tip = parent.id();
+    if edited != text {
+        assert_eq!(inbox.count, 2);
+        assert_eq!(parent.parent_count(), 0);
+        assert!(matches!(
+            text.as_str(),
+            "\u{feff}# 海風\r\n😀  \r\n" | "# 星光\n\ne\u{301} ✨\t  "
+        ));
+        assert_eq!(edited, text.replace("海風", "晴天").replace("星光", "晴天"));
+        fs::write(&path, edited.as_bytes()).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(name).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let author = git2::Signature::now("Example", "example@example.org").unwrap();
+        tip = repo
+            .commit(
+                Some("HEAD"),
+                &author,
+                &author,
+                "Update second note",
+                &tree,
+                &[&parent],
+            )
+            .unwrap();
+    }
+    let digest = openssl::sha::sha256(edited.as_bytes());
     let record = serde_json::json!({
+        "tip": tip.to_string(), "sha256": digest, "ssl": openssl::version::version(),
         "pid": std::process::id(), "urls": [path], "after_ready": inbox.at_ready,
         "channel": inbox.notified, "text": text,
     });
@@ -77,7 +111,7 @@ fn main() {
                     let dir = exe.ancestors().nth(4).unwrap();
                     assert_eq!(
                         path.parent().unwrap().canonicalize().unwrap(),
-                        dir.canonicalize().unwrap()
+                        dir.join("notes").canonicalize().unwrap()
                     );
                     assert!(matches!(
                         path.extension().and_then(|s| s.to_str()),

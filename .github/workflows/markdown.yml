@@ -1,18 +1,24 @@
-name: Verify installed ARM64 Markdown probe without signing after installation
+name: Verify native Git commit and reopen from an installed Markdown probe
 on:
   push:
-    branches: [macos-arm64-staged-signature]
+    branches: [macos-installed-git]
 permissions:
   contents: read
 jobs:
   apple:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {host: macos-15, arch: arm64}
+          - {host: macos-15-intel, arch: x86_64}
+    runs-on: ${{ matrix.host }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: uname -m && test "$(uname -m)" = arm64 && sw_vers && xcrun swiftc --version && rustc --version
+      - run: uname -m && test "$(uname -m)" = ${{ matrix.arch }} && sw_vers && xcrun swiftc --version && rustc --version
       - run: npx --yes --package @tauri-apps/cli@2.13.1 tauri build --no-bundle --ci -- --locked
       - run: npx --yes --package @tauri-apps/cli@2.13.1 tauri bundle --bundles app --ci
       - name: Create a read-only drag-and-drop image

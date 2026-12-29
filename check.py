@@ -1,5 +1,8 @@
 """Use the system file chooser database without setting a default handler."""
 import json
+from hashlib import sha256
+import os
+import platform
 from pathlib import Path
 import plistlib
 from subprocess import run, check_output
@@ -18,7 +21,9 @@ def test(work, packaged, *, reverse=False):
     query = work / "inspect"
     command("xcrun", "swiftc", "probe.swift", "-o", query)
     app = work / "Markdown Probe.app"
-    notes = [work / ("日記 A & B (一) % # 😀." + ext) for ext in ("md", "markdown")]
+    folder = work / "notes"
+    folder.mkdir()
+    notes = [folder / ("日記 A & B (一) % # 😀." + ext) for ext in ("md", "markdown")]
     if reverse:
         notes.reverse()
     contents = {
@@ -27,6 +32,14 @@ def test(work, packaged, *, reverse=False):
     }
     for note in notes:
         note.write_bytes(contents[note.suffix])
+
+    def git(*args):
+        return check_output(["git", "-C", folder, *args], timeout=20)
+
+    git("init", "-q")
+    git("add", "--", *[note.name for note in notes])
+    git("-c", "user.name=Example", "-c", "user.email=test@example.org", "commit", "-qm", "Initial")
+    base = git("rev-parse", "HEAD").decode().strip()
 
     def observe():
         return [json.loads(check_output([query, "inspect", note, app], timeout=15)) for note in notes]
@@ -46,10 +59,15 @@ def test(work, packaged, *, reverse=False):
     bundle = Path("src-tauri/target/release/bundle/reference.app")
     assert binary.read_bytes() == (bundle / binary.relative_to(app)).read_bytes()
     assert (app / "Contents/Info.plist").read_bytes() == (bundle / "Contents/Info.plist").read_bytes()
-    assert check_output(["xcrun", "lipo", "-archs", binary], text=True).strip() == "arm64"
+    assert check_output(["xcrun", "lipo", "-archs", binary], text=True).strip() == platform.machine()
+    dependencies = check_output(["xcrun", "otool", "-L", binary], text=True).splitlines()[1:]
+    assert dependencies
+    for line in dependencies:
+        assert line.strip().startswith(("/System/Library/", "/usr/lib/")), line
+    print("PASS system libraries only", len(dependencies), flush=True)
     for copy in (bundle, packaged, app):
         command("codesign", "--verify", "--strict", "--all-architectures", copy)
-    print("PASS native arm64, staged, mounted and installed signatures, no re-sign", flush=True)
+    print("PASS native, staged, mounted and installed signatures, no re-sign", flush=True)
     command(register, "-f", app)
     try:
         for attempt in range(10):
@@ -60,26 +78,53 @@ def test(work, packaged, *, reverse=False):
         for original, item, note in zip(before, current, notes):
             print(note.suffix, "prior", original["type"], "current", item["type"], "plain", item["plain"],
                   "listed", item["listed"], "default preserved", item["default"] == original["default"], flush=True)
-        for i, note in enumerate(notes, 1):
-            command("/usr/bin/open", "-a", app, note)
-            receipt = work / f"receipt-{i}.json"
+        prior_pid = None
+        for launch in range(2):
+            for i, note in enumerate(notes, 1):
+                receipt = work / f"receipt-{i}.json"
+                assert not receipt.exists()
+                command("/usr/bin/open", "-a", app, note)
+                for _ in range(150):
+                    if receipt.exists():
+                        break
+                    time.sleep(0.2)
+                result = json.loads(receipt.read_bytes())
+                receipt.unlink()
+                assert result["text"].encode() == contents[note.suffix]
+                assert len(result["urls"]) == 1
+                received = Path(result["urls"][0])
+                assert received.is_absolute() and received.samefile(note) and received.name == note.name
+                if i == 1:
+                    pid = result["pid"]
+                    assert pid != prior_pid
+                else:
+                    assert result["channel"] and result["after_ready"]
+                assert pid == result["pid"]
+                if i == 2 and launch == 0:
+                    previous = contents[note.suffix]
+                    contents[note.suffix] = previous.decode().replace("海風", "晴天").replace("星光", "晴天").encode()
+                    assert previous != contents[note.suffix] and len(previous) == len(contents[note.suffix])
+                    tip = result["tip"]
+                    assert git("rev-list", "--parents", "-1", "HEAD").decode().split() == [tip, base]
+                assert result["tip"] == (base if not launch and i == 1 else tip)
+                assert git("rev-parse", "HEAD").decode().strip() == result["tip"]
+                assert bytes(result["sha256"]) == sha256(contents[note.suffix]).digest()
+                for n in notes:
+                    assert git("show", "HEAD:" + n.name) == n.read_bytes() == contents[n.suffix]
+                assert not git("status", "--porcelain", "-uno")
+                print("PASS", launch + 1, note.suffix, "cold" if i == 1 else "warm",
+                      result["tip"], result["ssl"], len(contents[note.suffix]), flush=True)
             for _ in range(100):
-                if receipt.exists():
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
                     break
-                time.sleep(0.2)
-            result = json.loads(receipt.read_text())
-            assert result["text"].encode() == contents[note.suffix]
-            print("Tauri event after Ready", result["after_ready"], "IPC channel", result["channel"], flush=True)
-            if i == 2:
-                assert result["channel"] and result["after_ready"]
-            assert len(result["urls"]) == 1
-            received = Path(result["urls"][0])
-            assert received.is_absolute() and received.samefile(note) and received.name == note.name
-            if i == 1:
-                pid = result["pid"]
-            assert pid == result["pid"]
-            assert all(n.read_bytes() == contents[n.suffix] for n in notes)
-            print("PASS", note.suffix, "cold" if i == 1 else "warm same process", "identity, name and bytes", flush=True)
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("Application did not exit")
+            prior_pid = pid
+        git("fsck", "--full", "--no-progress")
+        print("PASS one edit, one commit, same history and bytes on relaunch", flush=True)
         assert all(item["listed"] and item["type"] == "net.daringfireball.markdown" and item["plain"]
                    for item in current)
         assert all(original["default"] == item["default"]

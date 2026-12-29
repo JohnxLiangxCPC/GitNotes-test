@@ -4,10 +4,13 @@
 <script>
 const { Channel, invoke } = window.__TAURI__.core;
 const listener = new Channel();
+let opened = 0;
 async function read() {
   const content = document.querySelector("#content");
   content.textContent = await invoke("take");
-  await invoke("confirm", { text: content.textContent });
+  const text = content.textContent;
+  if (++opened === 2) content.textContent = text.replace(/海風|星光/, "晴天");
+  await invoke("confirm", { text, edited: content.textContent });
 }
 listener.onmessage = read;
 invoke("watch", { listener }).then(pending => { if (pending) read(); });
