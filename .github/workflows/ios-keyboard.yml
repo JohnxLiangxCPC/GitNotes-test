@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   keyboard:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 25
     strategy:
       fail-fast: false
