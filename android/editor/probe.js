@@ -458,7 +458,20 @@ async function inspect() {
   if (saved) {
     if (source() !== changed || saved.text !== changed) throw Error();
     status.textContent = "Restored";
-    await receipt(source());
+    const restored = source();
+    report("restored");
+    document.addEventListener("keydown", event => {
+      if (event.repeat || event.key.toLowerCase() !== "x") return;
+      event.preventDefault();
+      tracker.dispose();
+      view.destroy();
+      const short = parseText(restored.replaceAll("\r\n\r\n", "\r\n"));
+      const control = createEditor(container, () => report("failed-control-edit"), short.doc);
+      const compact = short.bom + control.state.doc.sliceString(0, undefined, short.separator);
+      if (new Blob([compact]).size !== 40 || compact === restored) return report("failed-control");
+      report("control");
+      receipt(restored).catch(() => report("failed-digest"));
+    }, true);
     return;
   }
   if (source() !== original) throw Error();

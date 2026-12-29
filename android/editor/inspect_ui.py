@@ -1,4 +1,5 @@
 """Measure the disposable multiline editor only on a clean AOSP emulator."""
+import re
 import time
 from xml.etree import ElementTree
 
@@ -47,6 +48,10 @@ def inspect_fields(adb, phase, pid):
             kind = n.get("class", "").split(".")[-1]
             fields = [category(n.get(key)) for key in ("text", "content-desc", "hint")]
             flags = "".join("1" if n.get(key) == "true" else "0" for key in ("enabled", "clickable", "focused"))
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+            if bounds:
+                left, top, right, bottom = map(int, bounds.groups())
+                flags += "-" + ("w" if right > left else "0") + ("h" if bottom > top else "0")
             print("MULTI", phase, sample, str(parents.get(n, "-")) + ">" + str(index), kind, *fields, flags)
         require(adb("shell", "pidof", PACKAGE) == pid, "stable process")
 
@@ -57,7 +62,7 @@ def observe(adb):
     seen = set()
     for phase, expected, steps in [("initial", "loaded", [("A", "preview", "preview"), ("C", original, "unchanged")]),
                                    ("reload", "loaded", [("B", "saved", "edited"), ("D", updated, "blurred")]),
-                                   ("restore", updated, [])]:
+                                   ("restore", "restored", [("X", updated, "control")])]:
         result = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.EditorActivity", "--ez", "inspect", "true")
         require("Status: ok" in result.splitlines(), "start")
         pid = adb("shell", "pidof", PACKAGE)
