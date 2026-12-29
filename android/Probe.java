@@ -118,21 +118,28 @@ public final class Probe extends Activity {
                     }
                     requested = true;
                     Log.i("EditorFixture", value);
-                    web.post(() -> {
-                        if (!web.hasWindowFocus() || !web.hasFocus()) {
-                            fail("unfocused WebView");
-                            return;
+                    web.post(new Runnable() {
+                        int tries;
+                        @Override public void run() {
+                            // DOM focus can precede Chromium publishing its native InputConnection.
+                            // Wait only before sending text. Never retry a commit, even on failure.
+                            android.view.inputmethod.InputConnection connection =
+                                web.hasWindowFocus() && web.hasFocus()
+                                ? web.onCreateInputConnection(new android.view.inputmethod.EditorInfo()) : null;
+                            if (connection == null) {
+                                if (++tries < 100) web.postDelayed(this, 80);
+                                else fail("missing input connection");
+                                return;
+                            }
+                            Log.i("EditorFixture", "commit after " + tries + " waits");
+                            Runnable commit = () -> {
+                                if (!connection.commitText(phase == 1 ? "新版" : "草稿", 1))
+                                    fail("input connection refused commit");
+                            };
+                            android.os.Handler handler = connection.getHandler();
+                            if (handler == null) commit.run();
+                            else if (!handler.post(commit)) fail("input queue closed");
                         }
-                        android.view.inputmethod.InputConnection inputConnection =
-                            web.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
-                        if (inputConnection == null) { fail("missing input connection"); return; }
-                        Runnable commit = () -> {
-                            if (!inputConnection.commitText(phase == 1 ? "新版" : "草稿", 1))
-                                fail("input connection refused commit");
-                        };
-                        android.os.Handler handler = inputConnection.getHandler();
-                        if (handler == null) commit.run();
-                        else if (!handler.post(commit)) fail("input queue closed");
                     });
                 } else if (value.startsWith("test-result:")) {
                     if (received) throw new IllegalStateException("repeated editor reply");
