@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import time
 from xml.etree import ElementTree
-from preview import PACKAGE, snapshot_preview_visible, observed_page
+from preview import PACKAGE, snapshot_preview, observed_page
 
 
 def adb(*args, timeout=90):
@@ -46,8 +46,15 @@ assert adb("shell", "pidof", PACKAGE) == second
 for node in ElementTree.fromstring(xml.partition("</hierarchy>")[0] + "</hierarchy>").iter("node"):
     if node.get("package") == PACKAGE:
         print(*(node.get(k, "") for k in ("class", "text", "content-desc", "enabled", "clickable", "bounds")))
-assert snapshot_preview_visible(xml, "gn12cd34.md", "原文12cd34🌱")
-assert not snapshot_preview_visible(xml, "gn12cd34.md", "新版12cd34🌱")
-assert not snapshot_preview_visible(xml, "other.md", "原文12cd34🌱")
-assert not snapshot_preview_visible(xml.replace("快照 · ", "草稿 · "), "gn12cd34.md", "原文12cd34🌱")
-print("PASS prior snapshot only")
+api = int(adb("shell", "getprop", "ro.build.version.sdk"))
+result = snapshot_preview(xml, "gn12cd34.md", "原文12cd34🌱", api)
+assert result == ("metadata" if api == 35 else "body"), result
+assert not snapshot_preview(xml, "other.md", "原文12cd34🌱", api)
+assert not snapshot_preview(xml.replace("快照 · ", "草稿 · "), "gn12cd34.md", "原文12cd34🌱", api)
+assert not snapshot_preview(xml.replace("16 位元組", "15 位元組"), "gn12cd34.md", "原文12cd34🌱", api)
+if result == "body":
+    assert not snapshot_preview(xml, "gn12cd34.md", "新版12cd34🌱", api)
+else:
+    assert not snapshot_preview(xml, "gn12cd34.md", "原文12cd34🌱", 36)
+    assert snapshot_preview(xml, "gn12cd34.md", "新版12cd34🌱", api) == "metadata"
+print("PASS snapshot preview", api, result)

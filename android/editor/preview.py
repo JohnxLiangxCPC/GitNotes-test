@@ -65,42 +65,61 @@ def visible_bounds(node):
     return None
 
 
-def snapshot_preview_visible(output, filename, prior):
-    # Opening a draft and a snapshot produces the same editor status. Only
-    # the preview distinguishes them, so check it before opening the copy.
+def snapshot_preview(output, filename, prior, api):
+    # Both recovery kinds produce the same opened-copy notice. Observe the
+    # kind before opening, then independently require the body in the editor.
     views = webview_nodes(output)
     if not views:
-        return False
+        return None
     dialogs = [node for node in views[-1].iter("node") if node.get("class") == "android.app.Dialog"]
     if len(dialogs) != 1 or not (frame := visible_bounds(dialogs[0])):
-        return False
-    labels, versions, actions = [], [], []
+        return None
+    labels, actions, regions = [], [], []
     for node in dialogs[0].iter("node"):
         kind = node.get("class")
         if kind == "android.widget.EditText" or node.get("visible-to-user") == "false":
-            return False
+            return None
         bounds = visible_bounds(node)
         if not bounds or node.get("enabled") != "true":
             continue
         values = {node.get("text"), node.get("content-desc")} - {None, ""}
         if kind == "android.widget.Button" and "開啟為副本" in values:
-            if node.get("clickable") != "true":
-                return False
+            if node.get("clickable") != "true" or len(values) != 1:
+                return None
             actions.append(bounds)
-        elif kind in ("android.widget.TextView", "android.view.View"):
-            for value in values:
-                if "不符" in value or value.startswith(("草稿 · ", "合併草稿 · ", "找回時間 · ")):
-                    return False
-                if value.startswith("快照 · ") and value.removeprefix("快照 · ").strip():
-                    versions.append(bounds)
-                if value in (filename, prior):
-                    labels.append((value, bounds))
-    if len(actions) != 1 or len(versions) != 1 or [v for v, _ in labels] != [filename, prior]:
-        return False
-    rows = (labels[0][1], versions[0], labels[1][1], actions[0])
-    return (all(frame[0] <= x < right <= frame[2] and frame[1] <= y < bottom <= frame[3]
+        elif kind in ("android.widget.TextView", "android.view.View") and values:
+            if len(values) != 1:
+                return None
+            value, = values
+            if value == "救援草稿與快照":
+                continue
+            if kind == "android.view.View" and value == "救援版本原文":
+                regions.append(node)
+            labels.append((value, bounds))
+    if len(actions) != 1 or len(regions) != 1 or len(labels) not in (4, 5):
+        return None
+    names = [label for label, _ in labels]
+    size = f"UTF-8 內容 · {len(prior.encode())} 位元組"
+    if (names[0] != filename or not re.fullmatch(r"快照 · .*[0-9].*", names[1])
+            or names[2:4] != [size, "救援版本原文"]):
+        return None
+    rows = [bounds for _, bounds in labels[:4]] + actions
+    if (not all(frame[0] <= x < right <= frame[2] and frame[1] <= y < bottom <= frame[3]
                 for x, y, right, bottom in rows)
-            and all(previous[3] <= following[1] for previous, following in zip(rows, rows[1:])))
+            or any(previous[3] > following[1] for previous, following in zip(rows, rows[1:]))):
+        return None
+    # Android 15 WebView 124 reports the named region without its text
+    # child. Never treat its byte count as proof of the content.
+    region, = regions
+    if api == 35 and len(views) == 2 and len(region) == 0 and len(labels) == 4:
+        return "metadata"
+    if names[4:] != [prior] or len(region) != 1 or region[0].get("text") != prior:
+        return None
+    left, top, right, bottom = rows[3]
+    x, y, end, base = labels[4][1]
+    if left <= x < end <= right and top <= y < base <= bottom:
+        return "body"
+    return None
 
 
 def observed_page(adb, pid):
