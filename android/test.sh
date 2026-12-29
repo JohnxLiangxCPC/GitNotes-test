@@ -8,7 +8,7 @@ tag=google_apis_ps16k
 if [[ "$api" = 35 ]]; then tag=google_apis; fi
 image="system-images;android-$api;$tag;x86_64"
 sdkmanager --install "$image" "emulator" "platforms;android-35" "build-tools;35.0.0" </dev/null
-bash android/build.sh
+bash sdk-identity.sh
 grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-$api/$tag/x86_64/source.properties"
 export ANDROID_USER_HOME="$RUNNER_TEMP/storage-user"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
@@ -59,12 +59,4 @@ done
 "${device[@]}" shell input keyevent 82
 # Wait for first-boot configuration changes and WebView provider preparation.
 sleep 25
-"${device[@]}" shell settings put secure show_ime_with_hard_keyboard 1
-"${device[@]}" shell settings get secure default_input_method
-if ! python3 android/run.py "$api" "$RUNNER_TEMP/probe.apk"; then
-  if [[ "$api" = 36 ]]; then
-    timeout 15 "${device[@]}" shell dumpsys activity exit-info dev.note.storageprobe | head -50 || true
-  fi
-  "${device[@]}" logcat -d -s AndroidRuntime:E libc:F DEBUG:F | tail -60
-  exit 1
-fi
+python3 android/replace.py "$RUNNER_TEMP/fixture" "$api"

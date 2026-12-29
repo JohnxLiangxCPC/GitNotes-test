@@ -1,20 +1,27 @@
 #!/usr/bin/env bash
-# Fresh, unsigned fixture, no application code or shared keys.
+# Disposable test activity. Keys never leave this runner.
 set -euo pipefail
 tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
-scratch=$(mktemp -d "$RUNNER_TEMP/upgrades.XXXXXXXX")
+scratch="$RUNNER_TEMP/fixture"
+mkdir "$scratch"
+cp android/Check.java "$scratch/"
 cp android_upgrade.py "$scratch/"
 cd "$scratch"
 for alias in first second; do
   keytool -genkeypair -keystore "$alias.p12" -storepass android -keypass android \
     -storetype PKCS12 -keyalg RSA -keysize 2048 -alias "$alias" -validity 1 -dname CN=Fixture
 done
+jar="$ANDROID_HOME/platforms/android-35/android.jar"
+javac -encoding UTF-8 --release 8 -classpath "$jar" -d . Check.java
+"$tools/d8" --lib "$jar" --min-api 26 dev/example/probe/Check.class
 build() {
   local name="$1" code="$2" alias="$3" debug="$4"
-  printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.example.probe" android:versionCode="%s"><uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/><application android:hasCode="false" android:label="%s" android:debuggable="%s"/></manifest>' \
+  printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.example.probe" android:versionCode="%s"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:allowBackup="false" android:label="%s" android:debuggable="%s"><activity android:name=".Check" android:exported="true"/></application></manifest>' \
     "$code" "$name" "$debug" > AndroidManifest.xml
   "$tools/aapt2" link --manifest AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-35/android.jar" -o "unsigned-$name.apk"
-  "$tools/apksigner" sign --ks "$alias.p12" --ks-pass pass:android --out "$name.apk" "unsigned-$name.apk"
+  zip -q "unsigned-$name.apk" classes.dex
+  "$tools/zipalign" -P 16 -f 4 "unsigned-$name.apk" "aligned-$name.apk"
+  "$tools/apksigner" sign --ks "$alias.p12" --ks-pass pass:android --out "$name.apk" "aligned-$name.apk"
 }
 build baseline 1000 first false
 build equal 1000 first false
