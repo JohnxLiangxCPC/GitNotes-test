@@ -43,11 +43,13 @@ def test(work, packaged, *, reverse=False):
         assert actual[key] == value, (key, actual[key], value)
     print("PASS installed association", actual, flush=True)
     binary = app / "Contents/MacOS" / info["CFBundleExecutable"]
-    bundle, = Path("src-tauri/target/release/bundle/macos").glob("*.app")
+    bundle = Path("src-tauri/target/release/bundle/reference.app")
     assert binary.read_bytes() == (bundle / binary.relative_to(app)).read_bytes()
     assert (app / "Contents/Info.plist").read_bytes() == (bundle / "Contents/Info.plist").read_bytes()
-    command("codesign", "--force", "--sign", "-", app)
-    command("codesign", "--verify", "--strict", app)
+    assert check_output(["xcrun", "lipo", "-archs", binary], text=True).strip() == "arm64"
+    for copy in (bundle, packaged, app):
+        command("codesign", "--verify", "--strict", "--all-architectures", copy)
+    print("PASS native arm64, staged, mounted and installed signatures, no re-sign", flush=True)
     command(register, "-f", app)
     try:
         for attempt in range(10):

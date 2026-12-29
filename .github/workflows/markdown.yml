@@ -1,18 +1,18 @@
-name: macOS Markdown Tauri delivery
+name: Verify installed ARM64 Markdown probe without signing after installation
 on:
   push:
-    branches: [macos-noninteractive-image]
+    branches: [macos-arm64-staged-signature]
 permissions:
   contents: read
 jobs:
   apple:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: uname -m && test "$(uname -m)" = x86_64 && sw_vers && xcrun swiftc --version && rustc --version
+      - run: uname -m && test "$(uname -m)" = arm64 && sw_vers && xcrun swiftc --version && rustc --version
       - run: npx --yes --package @tauri-apps/cli@2.13.1 tauri build --no-bundle --ci -- --locked
       - run: npx --yes --package @tauri-apps/cli@2.13.1 tauri bundle --bundles app --ci
       - name: Create a read-only drag-and-drop image
@@ -21,6 +21,18 @@ jobs:
           bundle=src-tauri/target/release/bundle
           staging=$(mktemp -d)
           ditto "$bundle/macos/Markdown Probe.app" "$staging/Markdown Probe.app"
+          app="$staging/Markdown Probe.app"
+          exe=$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")
+          original=$(shasum -a 256 "$bundle/macos/Markdown Probe.app/Contents/MacOS/$exe")
+          if codesign --verify --strict --all-architectures "$app"; then
+            echo "Original bundle has a valid signature"
+          else
+            echo "Original bundle failed strict signature verification"
+          fi
+          codesign --force --sign - --timestamp=none "$app"
+          codesign --verify --strict --all-architectures "$app"
+          test "$original" = "$(shasum -a 256 "$bundle/macos/Markdown Probe.app/Contents/MacOS/$exe")"
+          ditto "$app" "$bundle/reference.app"
           ln -s /Applications "$staging/Applications"
           mkdir -p "$bundle/dmg"
           hdiutil create -srcfolder "$staging" -volname "Markdown Probe" -fs HFS+ -format UDZO "$bundle/dmg/probe.dmg"
