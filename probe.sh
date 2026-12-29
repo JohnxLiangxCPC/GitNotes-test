@@ -18,6 +18,15 @@ esac
 rustup target add "$rust"
 npm install --no-audit --no-fund @tauri-apps/cli@2.13.1
 npm run tauri -- ios init --ci --skip-targets-install
+(
+  cd src-tauri/gen/apple
+  sed -i '' '/- sdk: CoreGraphics.framework/a\
+      - sdk: libz.tbd\
+      - sdk: libiconv.tbd
+' project.yml
+  xcodegen generate
+  pod install
+)
 npm run tauri -- ios build --ci --target "$target" --no-sign -- --locked
 app="src-tauri/gen/apple/build/$folder/Simulator Probe.app"
 plutil -p "$app/Info.plist"
