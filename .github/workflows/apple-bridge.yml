@@ -1,16 +1,17 @@
 name: WKWebView file recovery
 on:
   push:
-    branches: [apple-snapshot-roundtrip]
+    branches: [apple-silicon-snapshot-roundtrip]
 permissions:
   contents: read
 jobs:
   apple:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: sw_vers
+      - run: test "$(uname -m)" = arm64
       - run: python3 bridge/apple.py
