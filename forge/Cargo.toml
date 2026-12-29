@@ -1,0 +1,11 @@
+[package]
+name = "fixture-https"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+git2 = "=0.20.4"
+openssl = { version = "=0.10.82", features = ["vendored"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+git2 = { version = "=0.20.4", features = ["vendored-libgit2"] }

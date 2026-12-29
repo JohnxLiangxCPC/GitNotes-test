@@ -1,0 +1,114 @@
+use git2::{FetchOptions, PushOptions, RemoteRedirect, Repository, Signature, build::RepoBuilder};
+use std::{fs, io, path::Path};
+
+const NOTE: &str = "測試 🌱.md";
+const TRACK: &str = "refs/remotes/origin/main";
+const MAIN: &str = "refs/heads/main";
+
+fn note(stage: &str) -> String {
+    format!("\u{feff}# Git Notes\r\n\r\n{stage} 🌱  \r\n")
+}
+
+fn check(repo: &Repository, stage: &str) {
+    let want = note(stage);
+    assert_eq!(fs::read(NOTE).unwrap(), want.as_bytes());
+    let tree = repo.head().unwrap().peel_to_tree().unwrap();
+    let id = tree.get_path(Path::new(NOTE)).unwrap().id();
+    assert_eq!(repo.find_blob(id).unwrap().content(), want.as_bytes());
+    assert!(repo.statuses(None).unwrap().is_empty());
+}
+
+fn run() -> Result<(), git2::Error> {
+    let args: Vec<_> = std::env::args().collect();
+    let mode = args[1].as_str();
+    let url = &args[2];
+    assert!(url.starts_with("https://127.0.0.1:"));
+    let token = io::read_to_string(io::stdin()).unwrap();
+    let pin = fs::read(&args[3]).unwrap();
+    let mut callbacks = git2::RemoteCallbacks::new();
+    callbacks.certificate_check(move |cert, host| {
+        let matched = cert.as_x509().map(|x| x.data() == pin).unwrap_or(false);
+        println!("TLS leaf match={matched} loopback={}", host == "127.0.0.1");
+        if host != "127.0.0.1" || !matched {
+            return Err(git2::Error::new(git2::ErrorCode::Certificate, git2::ErrorClass::Ssl, "fixture pin"));
+        }
+        Ok(git2::CertificateCheckStatus::CertificateOk)
+    });
+    let mut credential = Some(token);
+    callbacks.credentials(move |endpoint, _, _| {
+        assert_eq!(endpoint, url);
+        if let Some(pat) = credential.take() {
+            git2::Cred::userpass_plaintext("fixture", &pat)
+        } else {
+            Err(git2::Error::new(git2::ErrorCode::Auth, git2::ErrorClass::Http, "fixture retry"))
+        }
+    });
+    if mode == "clone" || mode == "wrong-pin" {
+        let mut options = FetchOptions::new();
+        options.remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None);
+        let result = RepoBuilder::new().fetch_options(options).clone(url.as_str(), Path::new("."));
+        if mode == "wrong-pin" {
+            let err = result.err().expect("wrong pin accepted");
+            println!("REJECT PIN {:?} {:?}", err.code(), err.class());
+            assert_eq!(err.code(), git2::ErrorCode::Certificate);
+            assert!(!Path::new(NOTE).exists());
+        } else {
+            check(&result?, "初稿");
+        }
+    } else {
+        let repo = Repository::open(".")?;
+        let mut origin = repo.find_remote("origin")?;
+        assert_eq!(origin.url(), Some(url.as_str()));
+        if mode == "pull" {
+            check(&repo, "初稿");
+            let mut options = FetchOptions::new();
+            options.remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None);
+            origin.fetch(&["+refs/heads/main:refs/remotes/origin/main"], Some(&mut options), None)?;
+            let tip = repo.refname_to_id(TRACK)?;
+            assert_eq!(repo.graph_ahead_behind(repo.refname_to_id(MAIN)?, tip)?, (0, 1));
+            repo.checkout_tree(&repo.find_object(tip, None)?, None)?;
+            repo.find_reference(MAIN)?.set_target(tip, "fast forward")?;
+            check(&repo, "更新");
+            fs::write(NOTE, note("本機")).unwrap();
+            let mut index = repo.index()?;
+            index.add_path(Path::new(NOTE))?;
+            index.write()?;
+            let sig = Signature::now("Fixture", "fixture@example.org")?;
+            let tree = repo.find_tree(index.write_tree()?)?;
+            repo.commit(Some("HEAD"), &sig, &sig, "local", &tree, &[&repo.find_commit(tip)?])?;
+            check(&repo, "本機");
+        } else {
+            check(&repo, "本機");
+            let local = repo.refname_to_id(MAIN)?;
+            let before = repo.refname_to_id(TRACK)?;
+            assert_eq!(repo.graph_ahead_behind(local, before)?, (1, 0));
+            let mut callbacks = callbacks;
+            callbacks.push_update_reference(|_, status| {
+                if status.is_some() { Err(git2::Error::from_str("ref denied")) } else { Ok(()) }
+            });
+            let mut options = PushOptions::new();
+            options.remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None);
+            let result = origin.push(&["refs/heads/main:refs/heads/main"], Some(&mut options));
+            if mode == "revoked" {
+                let err = result.expect_err("revoked PAT allowed a push");
+                println!("REJECT PAT {:?} {:?}", err.code(), err.class());
+                assert_eq!(err.code(), git2::ErrorCode::Auth);
+                assert_eq!(repo.refname_to_id(TRACK)?, before);
+            } else {
+                assert_eq!(mode, "push");
+                result?;
+            }
+            assert_eq!(repo.refname_to_id(MAIN)?, local);
+            check(&repo, "本機");
+        }
+    }
+    println!("PASS {mode}");
+    Ok(())
+}
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("git2 error {:?} {:?}", err.code(), err.class());
+        std::process::exit(1);
+    }
+}
