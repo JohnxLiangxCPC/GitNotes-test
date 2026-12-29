@@ -1,0 +1,10 @@
+[package]
+name = "credential-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+keyring = { version = "=3.6.3", features = ["windows-native"] }
+sha2 = "=0.10.9"
+zeroize = "=1.9.2"
