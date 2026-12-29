@@ -18,6 +18,16 @@ fn check(repo: &Repository, stage: &str) {
     assert!(repo.statuses(None).unwrap().is_empty());
 }
 
+fn check_denial(err: git2::Error) {
+    let reason = "failed to parse supported auth schemes";
+    let challenge = cfg!(windows)
+        && err.code() == git2::ErrorCode::GenericError
+        && err.class() == git2::ErrorClass::Os
+        && (err.message() == reason || err.message().strip_prefix(reason).is_some_and(|s| s.starts_with(':')));
+    println!("REJECT PAT {:?} {:?} WinHTTP-challenge={challenge}", err.code(), err.class());
+    assert!(err.code() == git2::ErrorCode::Auth || challenge);
+}
+
 fn run() -> Result<(), git2::Error> {
     let args: Vec<_> = std::env::args().collect();
     let mode = args[1].as_str();
@@ -77,6 +87,17 @@ fn run() -> Result<(), git2::Error> {
             let tree = repo.find_tree(index.write_tree()?)?;
             repo.commit(Some("HEAD"), &sig, &sig, "local", &tree, &[&repo.find_commit(tip)?])?;
             check(&repo, "本機");
+        } else if mode == "revoked-fetch" {
+            check(&repo, "本機");
+            let local = repo.refname_to_id(MAIN)?;
+            let before = repo.refname_to_id(TRACK)?;
+            let mut options = FetchOptions::new();
+            options.remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None);
+            let result = origin.fetch(&["+refs/heads/main:refs/remotes/origin/main"], Some(&mut options), None);
+            check_denial(result.expect_err("revoked PAT allowed a fetch"));
+            assert_eq!(repo.refname_to_id(MAIN)?, local);
+            assert_eq!(repo.refname_to_id(TRACK)?, before);
+            check(&repo, "本機");
         } else {
             check(&repo, "本機");
             let local = repo.refname_to_id(MAIN)?;
@@ -91,8 +112,7 @@ fn run() -> Result<(), git2::Error> {
             let result = origin.push(&["refs/heads/main:refs/heads/main"], Some(&mut options));
             if mode == "revoked" {
                 let err = result.expect_err("revoked PAT allowed a push");
-                println!("REJECT PAT {:?} {:?}", err.code(), err.class());
-                assert_eq!(err.code(), git2::ErrorCode::Auth);
+                check_denial(err);
                 assert_eq!(repo.refname_to_id(TRACK)?, before);
             } else {
                 assert_eq!(mode, "push");

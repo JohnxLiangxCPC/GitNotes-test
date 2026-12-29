@@ -154,6 +154,7 @@ def exercise(base, context, password):
     native("pull", first)
     api("users/fixture/tokens/initial", method="DELETE")
     denied(first)
+    native("revoked-fetch", first)
     native("revoked", first)
     assert git("ls-remote", "origin", "refs/heads/main").split()[0] == git("rev-parse", "HEAD")
     native("push", token("replacement"))
