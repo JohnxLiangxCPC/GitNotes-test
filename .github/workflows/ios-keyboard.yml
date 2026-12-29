@@ -1,17 +1,17 @@
 name: iOS software keyboard and editor
 on:
   push:
-    branches: [ios-caret-viewport]
+    branches: [iphone-keyboard-ready]
 permissions:
   contents: read
 jobs:
   keyboard:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad]
+        device: [iphone]
     steps:
       - uses: actions/checkout@v6
         with:

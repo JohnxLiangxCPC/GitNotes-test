@@ -29,6 +29,21 @@ import WebKit
         }
     }
 
+    private var keyboardPolls = 0
+    func waitForKeyboard(_ view: WKWebView) {
+        guard nextStep == 2 else { return }
+        // A cold simulator can resize the viewport before UIKit posts didShow.
+        // Measure once after notification or record a failed sample at timeout.
+        if frameHeight >= 130 || keyboardPolls >= 80 {
+            evaluate(view, "window.measure(2)", delay: 0.6)
+            return
+        }
+        keyboardPolls += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            self.waitForKeyboard(view)
+        }
+    }
+
     func open(_ view: WKWebView) {
         NotificationCenter.default.addObserver(self, selector: #selector(shown),
             name: UIResponder.keyboardDidShowNotification, object: nil)
@@ -102,6 +117,8 @@ import WebKit
                 mark("metrics parse"); return
             }
             data["keyboard"] = Double(frameHeight)
+            data["polls"] = keyboardPolls
+            data["guide"] = Double(view.superview?.keyboardLayoutGuide.layoutFrame.height ?? 0)
             data["pid"] = Int(ProcessInfo.processInfo.processIdentifier)
             data["device"] = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
             data["system"] = UIDevice.current.systemVersion
@@ -115,7 +132,7 @@ import WebKit
             if step == 1 {
                 before = h
                 evaluate(view, "window.focusNote()", delay: 0.1)
-                evaluate(view, "window.measure(2)", delay: 2.6)
+                waitForKeyboard(view)
             } else if frameHeight < 130 || before - h < 110 || data["focus"] as? Bool != true {
                 mark("no visible keyboard")
             } else if step == 2 {
