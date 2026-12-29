@@ -76,7 +76,7 @@ def assets(source, dest):
   window.webkit.messageHandlers.digest.postMessage(source);""" + js[end:]
     # WKWebView's custom scheme needs native hashing for the record list too.
     start = js.index('  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(manifest)))')
-    end = js.index('  report(first ?', start)
+    end = js.index('  if (!first) {', start)
     js = js[:start] + '  window.webkit.messageHandlers.manifest.postMessage(JSON.stringify(manifest));\n' + js[end:]
     fallback = 'run().catch(() => report("failed-probe"));'
     require(js.count(fallback) == 1, "Unknown error callback")
@@ -173,10 +173,10 @@ def launch(udid, identifier, binary, mode, nonce):
 
 
 def size_plan():
-    body = "\ufeff# 救援 🌱  \r\n\r\n第二行 e\u0301  ".encode()
+    body = "\ufeff# 版本 🌱  \r\n\r\n第二行 e\u0301  ".encode()
     return [
-        ("size", ["incorrect-size", "new-snapshot", "hint-present", "manifest", "independent-draft", receipt(body)]),
-        ("size", ["hint", "manifest", "intact-after-restart", receipt(body)]),
+        ("size", ["incorrect-size", "new-snapshot", "hint-present", "both-refused", "manifest", receipt(body)]),
+        ("size", ["hint", "manifest", "intact-after-restart", "fresh-delete", receipt(body)]),
     ]
 
 

@@ -1,7 +1,7 @@
-name: Windows snapshot repair
+name: Windows reviewed deletion
 on:
   push:
-    branches: [native-snapshot-repair]
+    branches: [webview-reviewed-deletion]
     paths:
       - 'webview/**'
       - 'android/editor/**'
