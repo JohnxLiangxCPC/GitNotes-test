@@ -8,6 +8,7 @@ if [ "$kind" = macos ]; then
   command=("$PWD/target/debug/credential-probe")
 else
   test "$kind" = iPhone || test "$kind" = iPad
+  test -x "$SIM_PROBE"
   os=ios
   export SIMCTL_CHILD_PROBE_ID=$PROBE_ID
   xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
