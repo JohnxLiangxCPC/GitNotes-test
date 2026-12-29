@@ -10,14 +10,18 @@ if ! command -v xcodegen >/dev/null; then
     export PATH="$(dirname "$gen"):$PATH"
     xcodegen --version || brew install xcodegen
 fi
-test "$(uname -m)" = arm64
-rustup target add aarch64-apple-ios-sim
+case "$(uname -m)" in
+  arm64) target=aarch64-sim; rust=aarch64-apple-ios-sim; folder=arm64-sim ;;
+  x86_64) target=x86_64; rust=x86_64-apple-ios; folder=x86_64 ;;
+  *) exit 1 ;;
+esac
+rustup target add "$rust"
 npm install --no-audit --no-fund @tauri-apps/cli@2.13.1
-npx tauri ios init --ci --skip-targets-install
-npx tauri ios build --ci --target aarch64-sim --no-sign -- --locked
-app='src-tauri/gen/apple/build/arm64-sim/Simulator Probe.app'
+npm run tauri -- ios init --ci --skip-targets-install
+npm run tauri -- ios build --ci --target "$target" --no-sign -- --locked
+app="src-tauri/gen/apple/build/$folder/Simulator Probe.app"
 plutil -p "$app/Info.plist"
 xcrun vtool -show-build "$app/Simulator Probe"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-python3 -B launch.py
+python3 -B launch.py "$app"

@@ -53,4 +53,5 @@ def check(app, source):
 
 
 if __name__ == "__main__":
-    check(Path("src-tauri/gen/apple/build/arm64-sim/Simulator Probe.app"), Path("Smoke").resolve())
+    import sys
+    check(Path(sys.argv[1]).resolve(), Path("Smoke").resolve())

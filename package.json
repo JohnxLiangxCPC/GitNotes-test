@@ -1,1 +1,1 @@
-{"name":"probe","private":true}
+{"name":"probe","private":true,"scripts":{"tauri":"tauri"}}
