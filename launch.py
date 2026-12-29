@@ -46,7 +46,12 @@ def check(app, source):
                 subprocess.run(["xcodebuild", "-project", project, "-scheme", "Smoke",
                                 "-destination", f"platform=iOS Simulator,id={device}",
                                 "-derivedDataPath", Path(work) / family,
+                                "-resultBundlePath", Path(work) / f"{family}.xcresult",
                                 "-parallel-testing-enabled", "NO", "test"], check=True, timeout=600)
+                summary = json.loads(output("xcrun", "xcresulttool", "get", "test-results",
+                                            "summary", "--path", Path(work) / f"{family}.xcresult"))
+                print(family, summary["result"], summary["totalTestCount"], summary["passedTests"])
+                assert summary["passedTests"] == summary["totalTestCount"] == 1
             finally:
                 subprocess.run([*sim, "shutdown", device], check=False)
                 subprocess.run([*sim, "delete", device], check=True)

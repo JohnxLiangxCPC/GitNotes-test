@@ -10,14 +10,16 @@ if ! command -v xcodegen >/dev/null; then
     export PATH="$(dirname "$gen"):$PATH"
     xcodegen --version || brew install xcodegen
 fi
-rustup target add aarch64-apple-ios
+rustup target add aarch64-apple-ios-sim
 npm install -g pnpm@11.25.0
 pnpm add -D @tauri-apps/cli@2.13.1
 pnpm tauri ios init --ci --skip-targets-install
 grep -E 'libz.tbd|libiconv.tbd' src-tauri/gen/apple/*.xcodeproj/project.pbxproj
-pnpm tauri ios build --ci --target aarch64 --no-sign -- --locked
-ditto -x -k src-tauri/gen/apple/build/arm64/*.ipa "$RUNNER_TEMP/unpacked"
-app="$RUNNER_TEMP/unpacked/Payload/Simulator Probe.app"
+pnpm tauri ios build --ci --target aarch64-sim --no-sign -- --locked
+app="src-tauri/gen/apple/build/arm64-sim/Simulator Probe.app"
 plutil -p "$app/Info.plist"
 xcrun otool -hvl "$app/Simulator Probe" | grep -A5 'LC_BUILD_VERSION'
 xcrun otool -L "$app/Simulator Probe" | grep -E 'libz\.|libiconv\.'
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+python3 -B launch.py "$app"
