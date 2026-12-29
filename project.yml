@@ -39,7 +39,7 @@ targets:
           - CFBundleTypeName: Markdown
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
-            LSItemContentTypes: [net.daringfireball.markdown]
+            LSItemContentTypes: [net.daringfireball.markdown, dev.gitnotes.markdown-extension]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: net.daringfireball.markdown
             UTTypeConformsTo: [public.plain-text]
@@ -47,6 +47,11 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [md, markdown]
               public.mime-type: text/markdown
+          - UTTypeIdentifier: dev.gitnotes.markdown-extension
+            UTTypeConformsTo: [net.daringfireball.markdown]
+            UTTypeDescription: Markdown
+            UTTypeTagSpecification:
+              public.filename-extension: [markdown]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.Picker
