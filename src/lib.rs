@@ -167,3 +167,6 @@ fn both_checks_start_at_offset_zero_even_on_identical_metadata() {
 
 #[cfg(test)]
 mod bridge;
+
+#[cfg(target_os = "android")]
+mod mobile;

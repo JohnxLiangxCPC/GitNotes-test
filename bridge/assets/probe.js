@@ -1,6 +1,6 @@
 import {checksumMismatch, createEditor, listDrafts, parseText, readDraft, trackDraft} from "./editor.js";
 
-const send = message => (window.chrome?.webview || window.webkit.messageHandlers.checkpoint).postMessage(message);
+const send = message => console.log("test-result:" + btoa(unescape(encodeURIComponent(message))));
 const name = "離線 空格 #%.md";
 const check = (state, label) => { if (!state) throw Error(label); };
 
@@ -8,6 +8,8 @@ async function run() {
   const [step, input] = location.hash.slice(1).split(":");
   const raw = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true})
     .decode(Uint8Array.from(atob(input), c => c.charCodeAt(0)));
+  const saved = step === "rescue" ? raw.replace("外部", "新版") : raw;
+  if (step === "rescue") check(saved !== raw, "external");
   const file = parseText(raw);
   let tracker, changed;
   const scheduled = new Promise(resolve => { changed = resolve; });
@@ -21,13 +23,13 @@ async function run() {
     const body = await readDraft(row);
     check(row.name === name && row.bytes === new Blob([body]).size &&
           !checksumMismatch(row, body), "integrity");
-    if (row.kind === "snapshot") check(body === raw.replace("新版", "原文"), "snapshot");
+    if (row.kind === "snapshot") check(body === saved.replace("新版", "原文"), "snapshot");
     else bodies.add(body);
   }
   if (step !== "save") {
-    check(rows.filter(row => row.kind === "snapshot").length === 1 && bodies.has(raw), "saved");
+    check(rows.filter(row => row.kind === "snapshot").length === 1 && bodies.has(saved), "saved");
     if (step === "rescue") {
-      const rescue = raw.replace("新版", "草稿");
+      const rescue = saved.replace("新版", "草稿");
       check(bodies.size === 2 && bodies.has(rescue), "recovery");
       for (const row of rows) {
         const body = await readDraft(row);

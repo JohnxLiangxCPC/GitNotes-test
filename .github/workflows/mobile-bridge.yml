@@ -1,0 +1,20 @@
+name: Android editor and file recovery
+on:
+  push:
+    branches: [android-snapshot-roundtrip]
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Force-stop between save, external edit rejection and recovery
+        run: bash android/test.sh ${{ matrix.api }}

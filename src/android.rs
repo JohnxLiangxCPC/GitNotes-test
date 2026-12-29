@@ -138,7 +138,7 @@ pub extern "system" fn Java_dev_note_storageprobe_Probe_exercise(
     std::panic::set_hook(Box::new(move |info| {
         let _ = fs::write(root.join("failure"), format!("{:?}", info.location()));
     }));
-    run(
+    crate::mobile::exercise(
         Path::new(&std::env::var_os("NOTE_PROBE_DIR").unwrap()),
         phase,
     );

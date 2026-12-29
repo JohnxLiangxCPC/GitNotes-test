@@ -8,10 +8,10 @@ cargo build --locked --release --lib --target x86_64-linux-android
 work="$(mktemp -d "$RUNNER_TEMP/build.XXXXXXXX")"
 mkdir -p "$work/classes" "$work/lib/x86_64"
 cp "${CARGO_TARGET_DIR:-target}/x86_64-linux-android/release/libgitnotes_filesystem_tests.so" "$work/lib/x86_64/"
-javac --release 8 -classpath "$jar" -d "$work/classes" android/Probe.java
+javac --release 8 -encoding UTF-8 -classpath "$jar" -d "$work/classes" android/Probe.java
 jar cf "$work/probe.jar" -C "$work/classes" .
 "$tools/d8" --lib "$jar" --min-api 24 --output "$work" "$work/probe.jar"
-"$tools/aapt" package -f -M android/AndroidManifest.xml -I "$jar" -F "$work/unsigned.apk"
+"$tools/aapt" package -f -A bridge/assets -M android/AndroidManifest.xml -I "$jar" -F "$work/unsigned.apk"
 cd "$work"
 zip -q unsigned.apk classes.dex lib/x86_64/*.so
 "$tools/zipalign" -P 16 -f 4 unsigned.apk aligned.apk

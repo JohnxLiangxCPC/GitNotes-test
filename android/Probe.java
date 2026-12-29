@@ -1,42 +1,107 @@
 package dev.note.storageprobe;
+
 import android.app.Activity;
 import android.os.Bundle;
-import android.os.Process;
 import android.system.Os;
-import android.system.OsConstants;
+import android.util.Base64;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import android.util.Log;
+import android.webkit.ConsoleMessage;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.IOException;
 
 public final class Probe extends Activity {
-    // Android may recreate the Activity while the worker is still saving.
-    // onCreate runs on the main thread. Only a new process can start a new phase.
-    private static int started;
+    private static final String ORIGIN = "https://appassets.androidplatform.net/";
+
+
     private static native void exercise(int phase);
-    @Override public void onCreate(Bundle state) {
+    private static boolean started;
+    private boolean received;
+    @Override
+    protected void onCreate(Bundle state) {
         super.onCreate(state);
         final int phase = getIntent().getIntExtra("phase", 0);
-        if (phase < 1 || phase > 3 || Process.myUid() < 10000) throw new IllegalStateException();
-        if (started == phase) return;
-        if (started != 0) throw new IllegalStateException("missing force-stop");
-        started = phase;
-        new Thread(() -> {
-            try {
-                File root = getFilesDir();
-                Os.setenv("NOTE_PROBE_DIR", root.getCanonicalPath(), true);
-                System.loadLibrary("gitnotes_filesystem_tests");
-                File info = new File(root, "process" + phase);
-                if (!info.createNewFile()) throw new IllegalStateException("duplicate invocation");
-                try (FileOutputStream out = new FileOutputStream(info)) {
-                    long page = Os.sysconf(OsConstants._SC_PAGESIZE);
-                    String identity = Process.myPid() + " " + Process.myUid() + " " + page;
-                    out.write(identity.getBytes(StandardCharsets.UTF_8));
-                    out.getFD().sync();
+        if (started || phase < 1 || phase > 3) throw new IllegalStateException();
+        started = true;
+        final File dir = getFilesDir();
+        final String input;
+        try {
+            Os.setenv("NOTE_PROBE_DIR", dir.getCanonicalPath(), true);
+            System.loadLibrary("gitnotes_filesystem_tests");
+            exercise(phase * 2 - 1);
+            input = Base64.encodeToString(Files.readAllBytes(new File(dir, "input").toPath()), Base64.NO_WRAP);
+        } catch (Exception e) { throw new IllegalStateException(e); }
+        WebView web = new WebView(this);
+        Log.i("EditorFixture", WebView.getCurrentWebViewPackage().versionName);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setAllowFileAccess(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                // Fragments select the test phase, not an asset path.
+                String url = req.getUrl().buildUpon().fragment(null).build().toString();
+                if (url.equals(ORIGIN + "index.html") || url.equals(ORIGIN + "probe.js")
+                        || url.equals(ORIGIN + "editor.js")) {
+                    Log.i("EditorProgress", url.substring(ORIGIN.length()));
+                    String mime = url.endsWith(".js") ? "text/javascript" : "text/html";
+                    try {
+                        return new WebResourceResponse(mime, "utf-8",
+                                getAssets().open(url.substring(ORIGIN.length())));
+                    } catch (IOException ignored) {
+                        Log.i("EditorFixture", "failed-asset");
+                    }
                 }
-                exercise(phase);
-            } catch (Exception e) {
-                throw new IllegalStateException(e);
+                if (req.isForMainFrame()) Log.i("EditorFixture", "failed-main-url");
+                return new WebResourceResponse("text/plain", "utf-8", null);
             }
-        }, "storage-check").start();
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                Log.i("EditorProgress", "finished");
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req,
+                                        android.webkit.WebResourceError error) {
+                if (req.isForMainFrame()) {
+                    Log.i("EditorFixture", "failed-load-" + error.getErrorCode());
+                }
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage msg) {
+                String value = msg.message();
+
+                if (value.startsWith("test-result:")) {
+                    if (received) throw new IllegalStateException();
+                    received = true;
+                    String result = new String(Base64.decode(value.substring(12), Base64.DEFAULT),
+                                               StandardCharsets.UTF_8);
+                    if (!result.startsWith("ok:")) throw new IllegalStateException(result);
+                    try {
+                        Files.write(new File(dir, "reply").toPath(), result.substring(3).getBytes(StandardCharsets.UTF_8));
+                        exercise(phase * 2);
+                        Files.write(new File(dir, "done" + phase).toPath(),
+                            Integer.toString(android.os.Process.myPid()).getBytes(StandardCharsets.UTF_8));
+                    } catch (IOException e) { throw new IllegalStateException(e); }
+                } else if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    Log.e("EditorFixture", "failed-script-" + msg.lineNumber());
+                }
+                return true;
+            }
+        });
+        setContentView(web);
+        web.requestFocus();
+        String mode = new String[]{"save", "draft", "rescue"}[phase-1];
+        web.loadUrl(ORIGIN + "index.html#" + mode + ":" + input);
     }
 }
