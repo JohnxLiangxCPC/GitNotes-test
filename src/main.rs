@@ -1,4 +1,4 @@
-// Synthetic process-to-process Windows Credential Manager test.
+// Synthetic process-to-process system credential test.
 // The service is unique to this hosted runner job. No network or user input.
 use keyring::{Entry, Error};
 use sha2::{Digest, Sha256};
@@ -15,7 +15,7 @@ fn matches_value(entry: &Entry, value: &str) -> bool {
 }
 
 fn main() {
-    assert!(cfg!(windows));
+    assert!(cfg!(any(windows, target_os = "macos", target_os = "ios")));
     let run = std::env::var("PROBE_ID").unwrap();
     assert!(run.len() == 32 && run.bytes().all(|b| b.is_ascii_hexdigit()));
     let service = format!("Isolated HTTPS probe {run}");
@@ -31,35 +31,37 @@ fn main() {
     let updated = "sample 更新 e\u{301}";
     let controls =
         || matches_value(&b, "synthetic B") && matches_value(&other, "synthetic archive");
-    match std::env::args().nth(1).as_deref() {
-        Some("empty") => assert!(entries.into_iter().all(absent)),
-        Some("store") => {
+    let phase = std::env::args().nth(1).unwrap();
+    match phase.as_str() {
+        "empty" => assert!(entries.into_iter().all(absent)),
+        "store" => {
             assert!(entries.into_iter().all(absent));
             assert!(a.set_password(original).is_ok());
             assert!(b.set_password("synthetic B").is_ok());
             assert!(other.set_password("synthetic archive").is_ok());
         }
-        Some("rotate") => {
+        "rotate" => {
             assert!(matches_value(&a, original) && controls());
             assert!(a.set_password(updated).is_ok());
         }
-        Some("reject") => {
+        #[cfg(windows)]
+        "reject" => {
             assert!(matches_value(&a, updated) && controls());
             assert!(matches!(
                 a.set_password(&"x".repeat(4096)),
                 Err(Error::TooLong(_, _))
             ));
         }
-        Some("remove") => {
+        "remove" => {
             assert!(matches_value(&a, updated) && controls());
             assert!(a.delete_credential().is_ok());
         }
-        Some("verify") => {
+        "verify" => {
             assert!(absent(&a) && controls());
             assert!(b.delete_credential().is_ok());
             assert!(other.delete_credential().is_ok());
         }
-        Some("cleanup") => {
+        "cleanup" => {
             let mut ok = true;
             for entry in entries {
                 ok &= matches!(entry.delete_credential(), Ok(()) | Err(Error::NoEntry));
@@ -68,4 +70,5 @@ fn main() {
         }
         _ => panic!("Unknown test phase"),
     }
+    println!("passed {} {}", std::env::consts::OS, phase);
 }
