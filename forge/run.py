@@ -21,6 +21,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization as ser
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+SEED_ONLY = sys.argv[1:] == ["--seed-only"]
 WINDOWS = sys.platform == "win32"
 BIN = Path(__file__).resolve().parent / "target/debug" / ("fixture-https.exe" if WINDOWS else "fixture-https")
 RELEASE = {
@@ -102,12 +103,19 @@ def exercise(base, context, password):
             raise RuntimeError("private repository exposed")
 
     def git(*args):
-        env = dict(os.environ, GIT_SSL_CAINFO=str(Path("root.pem").absolute()),
+        env = dict(os.environ, GIT_SSL_CAINFO=Path("root.pem").absolute().as_posix(),
                    GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.extraHeader",
                    GIT_CONFIG_VALUE_0="Authorization: " + basic(peer_token))
         cmd = ["git", "-c", "user.email=fixture@example.org", "-c", "user.name=Fixture", *args]
+        if WINDOWS:
+            cmd[1:1] = ["-c", "http.sslBackend=openssl"]
         result = subprocess.run(cmd, env=env, cwd="peer", capture_output=True, timeout=45)
         if result.returncode:
+            message = result.stderr.decode(errors="replace").lower()
+            markers = ("ssl", "schannel", "ca file", "cafile", "curl", "certificate", "hook", "exit status",
+                       "remote rejected", "authentication", "denied", "not found", "error: 4", "error: 5",
+                       "permission", "fatal", "refused", "unable to access", "git-receive-pack", "internal server")
+            print("Peer failure", result.returncode, [word for word in markers if word in message], flush=True)
             raise RuntimeError("peer git " + args[0] + " failed")
         return result.stdout.strip()
 
@@ -137,6 +145,9 @@ def exercise(base, context, password):
         git("commit", "-m", "peer")
         git("push", "origin", "main")
         print("Peer", stage, git("rev-parse", "HEAD").decode(), hashlib.sha256(file.read_bytes()).hexdigest(), flush=True)
+        if SEED_ONLY:
+            print("PASS peer seed", flush=True)
+            return
         if stage == "初稿":
             native("wrong-pin", first)
             native("clone", first)
@@ -229,7 +240,7 @@ MODE = console
 
 
 if __name__ == "__main__":
-    assert __debug__ and BIN.is_file()
+    assert __debug__ and (SEED_ONLY or BIN.is_file())
     original = Path.cwd()
     with tempfile.TemporaryDirectory() as directory:
         os.chdir(directory)
