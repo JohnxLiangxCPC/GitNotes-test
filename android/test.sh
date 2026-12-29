@@ -60,4 +60,4 @@ done
 # first boot settle before installing the test APK. Keep the single Activity
 # assertion and both cold process launches unchanged.
 sleep 40
-python3 editor/snapshot.py
+EDITOR_CI_FOCUS=1 python3 editor/snapshot.py

@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import time
 from xml.etree import ElementTree
+from run import await_focus
 from preview import PACKAGE, snapshot_preview, observed_page
 
 
@@ -38,8 +39,7 @@ assert second != first
 # The WebView reports the DOM before the window transition finishes.
 time.sleep(4)
 assert adb("shell", "pidof", PACKAGE) == second
-focus = [line for line in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus=" in line]
-assert len(focus) == 1 and PACKAGE + "/" in focus[0], "Fixture is not in the foreground"
+await_focus(adb, second)
 xml = observed_page(adb, second)
 assert adb("shell", "pidof", PACKAGE) == second
 # Log only our synthetic test hierarchy. No system UI or device identifiers.
