@@ -1,0 +1,23 @@
+name: Snapshot repair on macOS 15
+on:
+  push:
+    branches: [native-snapshot-repair]
+    paths:
+      - '.github/workflows/recovery-compat.yml'
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check macOS and iPhone WebKit on the same runner
+        run: |
+          set -eu
+          sw_vers
+          xcodebuild -version
+          python3 webview/run.py macos android/editor
+          python3 webview/run.py iphone android/editor
