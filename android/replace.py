@@ -50,6 +50,24 @@ for name, rejection in [("baseline", None), ("equal", None),
     pid = shell("pidof", package)
     assert pid.isdecimal() and pid not in pids, pid
     pids.add(pid)
+    # Cross-check independent package manager and running-process observations
+    # in this one-use test fixture. No access to private application files.
+    details = shell("dumpsys", "package", package)
+    ids = re.findall(r"(?m)^[ \t]*(userId|appId)=([0-9]+)[ \t]*$", details)
+    owners = re.findall(r"(?m)^[ \t]*User 0: ([^\n]+)", details)
+    stamps = re.findall(r"(?m)^[ \t]*firstInstallTime=([^\r\n]+)", details)
+    print("Identity", [k for k, _ in ids], "users", len(owners), "stamps", len(stamps),
+          "inode", any("ceDataInode=" in record for record in owners), flush=True)
+    assert len(ids) == len(owners) == len(stamps) == 1
+    assert "installed=true" in owners[0].split()
+    uid = int(ids[0][1])
+    assert 10000 <= uid <= 19999
+    assert shell("pm", "list", "packages", "-U", "--user", "0", package) == f"package:{package} uid:{uid}"
+    assert shell("ps", "-o", "UID", "-p", pid).split() == ["UID", str(uid)]
+    if first is None:
+        observed = (uid, stamps[0])
+    assert observed == (uid, stamps[0])
+    print("PASS same app UID, process UID and installation time", name, flush=True)
     for _ in range(30):
         logs = shell("logcat", "-d", "-v", "raw", "-s", "RetentionCheck:I")
         match = re.search(r"^observed " + pid + r" ([0-9]+) ([0-9]+) ([0-9a-f]{64})$", logs, re.M)

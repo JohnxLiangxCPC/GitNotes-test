@@ -1,7 +1,7 @@
-name: Android SDK upgrade identity
+name: Android upgrade UID continuity
 on:
   push:
-    branches: [android-update-retention]
+    branches: [android-upgrade-uid]
 permissions:
   contents: read
 jobs:
