@@ -439,40 +439,60 @@ async function resumeMerge() {
 // Compare WebView accessibility fields for an empty editor and one-line text.
 // The host sees only labels from this fixed test form, never a hierarchy dump.
 async function inspect() {
+  const original = "\ufeff# gn12cd34  \r\n\r\nalpha\r\n\r\n{{未知}} e\u0301  ";
+  const changed = original.replace("alpha", "bravo");
+  const saved = (await listDrafts()).length ? await readOnlyDraft() : null;
+  const file = parseText(saved ? saved.text : original);
   const bar = document.createElement("div");
-  bar.innerHTML = '<button aria-label="Open">O</button> <button disabled>Save</button> ' +
-    '<label><input type="checkbox">Auto</label> <span>sample.md</span>' +
-    '<span role="group" aria-label="state"><span role="status">測試中</span></span>' +
-    '<div><input type="checkbox" id="separate"><label for="separate">Option</label></div>' +
-    '<div role="group" aria-label="Disabled"><label><input type="checkbox" id="explicit">Toggle</label></div>' +
-    '<div><input type="checkbox" aria-label="Basic" id="basic"></div>';
-  container.before(bar);
-  const view = createEditor(container, () => {}, "");
-  const box = bar.querySelector("input");
-  const notice = bar.querySelector("[role=status]");
-  report("inspect-empty");
-  let phase = 0;
-  document.addEventListener("keydown", (event) => {
-    if (event.key.toLowerCase() !== "a" || event.repeat || phase >= 4) return;
-    event.preventDefault();
-    const value = ["樣本421abc", "樣本421abc🌱", "樣本421abc🌱", "樣本421abc🌱"][phase++];
-    view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: value}});
-    box.checked = phase === 2 || phase === 3;
-    for (const id of ["separate", "explicit", "basic"]) {
-      const extra = bar.querySelector("#" + id);
-      extra.checked = box.checked;
-      if (id === "explicit") {
-        extra.setAttribute("aria-checked", String(box.checked));
-        extra.closest("div").setAttribute("aria-label", box.checked ? "Enabled" : "Disabled");
-      }
+  bar.innerHTML = '<button aria-label="Open">O</button><button>Restore</button>' +
+    '<span>sample.md</span><span role="group" aria-label="state"><span role="status">Initial</span></span>';
+  const preview = document.createElement("article");
+  preview.hidden = true;
+  container.before(bar, preview);
+  const status = bar.querySelector("[role=status]");
+  const view = createEditor(container, () => tracker.schedule(), file.doc);
+  const source = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
+  const tracker = trackDraft(view, { name, ...file }, (event) => {
+    status.textContent = event;
+  }, () => report("failed-snapshot"));
+  if (saved) {
+    if (source() !== changed || saved.text !== changed) throw Error();
+    status.textContent = "Restored";
+    await receipt(source());
+    return;
+  }
+  if (source() !== original) throw Error();
+  async function step(key) {
+    if (key === "a") {
+      // Synthetic rendering to inspect accessibility, not a Markdown parser.
+      preview.innerHTML = "<h1>gn12cd34</h1><p>alpha</p><p>{{未知}} e\u0301</p>";
+      preview.hidden = false;
+      container.hidden = true;
+      report("preview");
+    } else if (key === "c") {
+      preview.hidden = true;
+      container.hidden = false;
+      view.requestMeasure();
+      if (source() !== original || (await listDrafts()).length) throw Error();
+      await receipt(source());
+    } else if (key === "b") {
+      const {from, to} = view.state.doc.line(3);
+      view.focus();
+      view.dispatch({ changes: { from, to, insert: "bravo" } });
+      if (!(await tracker.flush()) || status.textContent !== "saved" || source() !== changed ||
+          (await readOnlyDraft()).text !== changed) throw Error();
+      report("saved");
+    } else if (key === "d") {
+      bar.querySelector("button").focus();
+      if (source() !== changed) throw Error();
+      await receipt(source());
     }
-    notice.textContent = box.checked ? "測試中" : "完成";
-    if (phase === 3) bar.querySelector("button").focus();
-    else view.focus();
-    if (view.state.doc.toString() !== value || box.matches(":checked") !== box.checked)
-      return report("failed-inspect");
-    report("inspect-" + phase);
+  }
+  document.addEventListener("keydown", event => {
+    event.preventDefault();
+    if (!event.repeat) step(event.key.toLowerCase()).catch(() => report("failed-step"));
   }, true);
+  report("loaded");
 }
 
 async function run() {

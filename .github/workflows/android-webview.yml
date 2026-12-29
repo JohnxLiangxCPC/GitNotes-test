@@ -1,7 +1,7 @@
-name: Android draft recovery
+name: Android multiline recovery
 on:
   push:
-    branches: [android-webview]
+    branches: [android-multiline-webview]
     paths:
       - 'android/**'
       - '.github/workflows/android-webview.yml'

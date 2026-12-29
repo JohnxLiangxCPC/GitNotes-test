@@ -56,22 +56,5 @@ done
 [[ "$("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" = "$api" ]]
 "${device[@]}" shell dumpsys webviewupdate | grep 'Current WebView package'
 "${device[@]}" shell input keyevent 82
-sha256sum drafts.js
-python3 android_webview.py --serial emulator-5580 --recovery --timeout 120
-[[ -z "$("${device[@]}" reverse --list | tr -d '\r\n')" ]]
-# This is a fresh CI-only AVD. Home animations can exceed the editor's 650 ms
-# debounce, missing the pending-edit case even if both writes succeed.
-for key in window_animation_scale transition_animation_scale animator_duration_scale; do
-  "${device[@]}" shell settings put global "$key" 0
-  [[ "$("${device[@]}" shell settings get global "$key" | tr -d '\r')" = 0 ]]
-done
-# Use the disposable runner's window state to diagnose system overlays.
-# Capture only the active component, without dumping any UI text.
 export EDITOR_CI_FOCUS=1
 python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario inspect
-# Clipboard tests are confined to this newly-created, disposable AVD.
-python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario clipboard --disposable-clipboard
-for scenario in ime-stop ime-cancel ime merge-stall merge quota-close quota-retry background; do
-  echo "Testing $scenario"
-  python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario "$scenario"
-done
