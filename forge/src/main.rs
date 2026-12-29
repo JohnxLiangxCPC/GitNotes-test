@@ -1,5 +1,7 @@
 use git2::{FetchOptions, PushOptions, RemoteRedirect, Repository, Signature, build::RepoBuilder};
-use std::{fs, io, path::Path};
+use std::{fs, path::Path};
+#[cfg(not(target_os = "ios"))]
+use std::io;
 
 const NOTE: &str = "測試 🌱.md";
 const TRACK: &str = "refs/remotes/origin/main";
@@ -34,6 +36,13 @@ fn run() -> Result<(), git2::Error> {
     let url = &args[2];
     let ssh = url.starts_with("ssh://git@127.0.0.1:");
     assert!(ssh || url.starts_with("https://127.0.0.1:"));
+    #[cfg(target_os = "ios")]
+    let secret = {
+        // simctl spawn need not inherit the launcher working directory or stdin.
+        std::env::set_current_dir(&args[args.len() - 2]).expect("fixture workspace");
+        fs::read_to_string(args.last().unwrap()).expect("fixture input")
+    };
+    #[cfg(not(target_os = "ios"))]
     let secret = io::read_to_string(io::stdin()).unwrap();
     let pin = fs::read(&args[3]).unwrap();
     let trusted = std::cell::Cell::new(false);

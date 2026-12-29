@@ -1,0 +1,52 @@
+name: iOS Gitea transport
+on:
+  push:
+    branches: [ios-gitea-transport]
+
+permissions:
+  contents: read
+env:
+  IPHONEOS_DEPLOYMENT_TARGET: "15.4"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-ios, x86_64-apple-ios]
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        if: matrix.target == 'x86_64-apple-ios'
+        with:
+          python-version: "3.12"
+      - name: Build and inspect iOS binary
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          xcodebuild -version
+          rustc -vV
+          rustup target add "$TARGET"
+          cd forge
+          cargo tree --target "$TARGET" -i libssh2-sys -e features
+          cargo build --locked --target "$TARGET"
+          client="target/$TARGET/debug/fixture-https"
+          xcrun vtool -show-build "$client" | tee "$RUNNER_TEMP/versions"
+          if [[ "$TARGET" == aarch64-apple-ios ]]; then
+            grep -E 'platform +IOS$' "$RUNNER_TEMP/versions"
+          else
+            grep -E 'platform +IOSSIMULATOR$' "$RUNNER_TEMP/versions"
+          fi
+          grep -E 'minos +15[.]4$' "$RUNNER_TEMP/versions"
+          shasum -a 256 "$client"
+      - name: Check HTTPS and encrypted SSH on iPhone and iPad
+        if: matrix.target == 'x86_64-apple-ios'
+        run: |
+          python -m pip install --only-binary=:all: cryptography==46.0.3 bcrypt==4.3.0
+          python forge/run.py --check-key
+          python -u forge/simulators.py forge/target/x86_64-apple-ios/debug/fixture-https

@@ -25,6 +25,8 @@ SSH = sys.argv[1:] == ["--ssh"]
 SEED_ONLY = sys.argv[1:] == ["--seed-only"]
 WINDOWS = sys.platform == "win32"
 BIN = Path(__file__).resolve().parent / "target/debug" / ("fixture-https.exe" if WINDOWS else "fixture-https")
+if os.environ.get("FIXTURE_SIMULATOR"):
+    BIN = Path(os.environ["FIXTURE_BINARY"]).resolve(strict=True)
 RELEASE = {
     "win32": ("windows-4.0-amd64.exe", "adad32e244cae4011fb0c44a09ca662ff55b6baca7fc167f9285fe6f042894fc"),
     "darwin": ("darwin-10.12-amd64", "b0743a666e4811fb5e451d9a89c084d467ae7474b1a75f70a555e0f9688c372d"),
@@ -171,8 +173,15 @@ def exercise(base, context, password, ssh_port):
             endpoint = f"ssh://git@127.0.0.1:{ssh_port}/fixture/notes.git"
             command = [BIN, stage, endpoint, Path(host).absolute(),
                        Path(key).absolute()]
-        subprocess.run(command, input=secret.encode(),
-                       cwd=where, check=True, timeout=45)
+        if device := os.environ.get("FIXTURE_SIMULATOR"):
+            assert sys.platform == "darwin"
+            with tempfile.NamedTemporaryFile(dir=Path.cwd()) as token_file:
+                token_file.write(secret.encode())
+                token_file.flush()
+                subprocess.run(["xcrun", "simctl", "spawn", device, *command,
+                                where.resolve(), token_file.name], check=True, timeout=90)
+        else:
+            subprocess.run(command, input=secret.encode(), cwd=where, check=True, timeout=45)
         assert all(secret.encode() not in file.read_bytes()
                    for file in (where / ".git").rglob("*") if file.is_file())
 
