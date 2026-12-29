@@ -136,6 +136,7 @@ def exercise(base, context, password):
         git("add", ".")
         git("commit", "-m", "peer")
         git("push", "origin", "main")
+        print("Peer", stage, git("rev-parse", "HEAD").decode(), hashlib.sha256(file.read_bytes()).hexdigest(), flush=True)
         if stage == "初稿":
             native("wrong-pin", first)
             native("clone", first)
@@ -148,6 +149,9 @@ def exercise(base, context, password):
     git("pull", "--ff-only", "origin", "main")
     assert file.read_bytes() == note("本機")
     assert git("rev-list", "--count", "HEAD") == b"3"
+    print("Peer final", git("rev-parse", "HEAD").decode(), hashlib.sha256(file.read_bytes()).hexdigest(), flush=True)
+    for name in ("replacement", "peer"):
+        api("users/fixture/tokens/" + name, method="DELETE")
     print("PASS peer fast forward, 3 commits and exact UTF-8 BOM / CRLF bytes", flush=True)
 
 
