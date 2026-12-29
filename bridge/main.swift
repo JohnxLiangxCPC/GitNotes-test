@@ -1,15 +1,18 @@
 import Foundation
-import AppKit
+import UIKit
 import WebKit
 
 @MainActor final class Fixture: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate {
     private let assets = Bundle.main.resourceURL!
-    private let dir = URL(fileURLWithPath: CommandLine.arguments[1])
-    private let mode = CommandLine.arguments[2]
+    private let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private let mode = CommandLine.arguments[1]
+    private var phase: Int32 { ["save": 1, "draft": 3, "rescue": 5][mode]! }
+    func runNative(_ step: Int32) {
+        dir.path.withCString { mobile_exercise($0, step) }
+    }
 
     func mark(_ event: String) {
-        print(event)
-        exit(1)
+        try! Data(event.utf8).write(to: dir.appendingPathComponent("failure"), options: .atomic)
     }
     func makeView() -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -23,6 +26,7 @@ import WebKit
 
     func open(_ view: WKWebView) {
 
+        runNative(phase)
         let encoded = try! Data(contentsOf: dir.appendingPathComponent("input")).base64EncodedString()
         let fragment = mode + ":" + encoded
         print("WKWebView", Bundle(for: WKWebView.self).infoDictionary?["CFBundleVersion"] ?? "?")
@@ -61,22 +65,34 @@ import WebKit
         }
 
         guard text.hasPrefix("ok:") else { mark(text); return }
-        try! Data(text.dropFirst(3).utf8).write(to: dir.appendingPathComponent(mode), options: .atomic)
-        exit(0)
+        try! Data(text.dropFirst(3).utf8).write(to: dir.appendingPathComponent("reply"), options: .atomic)
+        runNative(phase + 1)
+        let receipt = [
+            "pid": String(ProcessInfo.processInfo.processIdentifier),
+            "device": UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone",
+            "webkit": Bundle(for: WKWebView.self).infoDictionary?["CFBundleVersion"] as? String ?? "?",
+            "os": UIDevice.current.systemVersion,
+            "mode": mode
+        ]
+        try! JSONSerialization.data(withJSONObject: receipt)
+            .write(to: dir.appendingPathComponent(mode), options: .atomic)
     }
 }
 
-MainActor.assumeIsolated {
-    let app = NSApplication.shared
-    app.setActivationPolicy(.regular)
+final class Delegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
     let fixture = Fixture()
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 640),
-                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    let view = fixture.makeView()
-    window.contentView = view
-    window.makeKeyAndOrderFront(nil)
-    window.makeFirstResponder(view)
-    app.activate(ignoringOtherApps: true)
-    fixture.open(view)
-    app.run()
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let win = UIWindow(frame: UIScreen.main.bounds)
+        let root = UIViewController()
+        let view = fixture.makeView()
+        root.view = view
+        win.rootViewController = root
+        window = win
+        win.makeKeyAndVisible()
+        fixture.open(view)
+        return true
+    }
 }
+UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Delegate.self))

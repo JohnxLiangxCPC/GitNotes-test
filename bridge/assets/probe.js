@@ -1,6 +1,6 @@
 import {checksumMismatch, createEditor, listDrafts, parseText, readDraft, trackDraft} from "./editor.js";
 
-const send = message => console.log("test-result:" + btoa(unescape(encodeURIComponent(message))));
+const send = message => window.webkit.messageHandlers.checkpoint.postMessage(message);
 const name = "離線 空格 #%.md";
 const check = (state, label) => { if (!state) throw Error(label); };
 

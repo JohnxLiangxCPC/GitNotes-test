@@ -67,3 +67,15 @@ pub fn exercise(dir: &Path, phase: i32) {
     fs::remove_file(reply).unwrap();
     fs::remove_file(input).unwrap();
 }
+
+#[cfg(target_os = "ios")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mobile_exercise(dir: *const std::ffi::c_char, step: i32) {
+    // Called synchronously with Swift's withCString inside the test app.
+    let root = unsafe { std::ffi::CStr::from_ptr(dir) }.to_str().unwrap();
+    let failure = Path::new(root).join("failure");
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = fs::write(&failure, format!("{:?}", info.location()));
+    }));
+    exercise(Path::new(root), step);
+}

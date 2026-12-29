@@ -1,4 +1,4 @@
-#![cfg(any(test, target_os = "android"))]
+#![cfg(any(test, target_os = "android", target_os = "ios"))]
 
 #[cfg(any(target_os = "android", all(test, target_os = "linux")))]
 mod android;
@@ -168,5 +168,5 @@ fn both_checks_start_at_offset_zero_even_on_identical_metadata() {
 #[cfg(test)]
 mod bridge;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile;
