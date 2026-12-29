@@ -4,6 +4,7 @@ on:
     branches: [webview-reviewed-deletion]
     paths:
       - '.github/workflows/recovery-compat.yml'
+      - 'webkit-check.py'
 permissions:
   contents: read
 jobs:
@@ -19,6 +20,9 @@ jobs:
           set -eu
           sw_vers
           xcodebuild -version
-          python3 webview/run.py macos android/editor
-          python3 webview/run.py iphone android/editor
-          python3 webview/run.py ipad android/editor
+          python3 webkit-check.py
+          outcome=0
+          for device in macos iphone ipad; do
+            python3 webview/run.py "$device" android/editor || outcome=1
+          done
+          exit "$outcome"
