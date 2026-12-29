@@ -1,15 +1,15 @@
-name: Check Tauri Apple Silicon simulator with SDK libraries
+name: Check Tauri ARM64 device linking
 on:
   push:
     branches: [ios-tauri-simulator]
 permissions:
   contents: read
 jobs:
-  simulator:
+  device:
     runs-on: macos-26
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
