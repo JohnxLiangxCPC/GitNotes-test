@@ -22,5 +22,5 @@ jobs:
           cache-disabled: true
       - name: Check clean and changed local signing environments
         run: |
-          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' </dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-35' 'build-tools;35.0.0' </dev/null
           python3 -u android/signing.py
