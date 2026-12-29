@@ -1,0 +1,18 @@
+name: Android SDK upgrade identity
+on:
+  push:
+    branches: [android-upgrade-identity]
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      BUILD_TOOLS_VERSION: 35.0.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - run: bash sdk-identity.sh
