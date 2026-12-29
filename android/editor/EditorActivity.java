@@ -63,6 +63,7 @@ public final class EditorActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        Log.i("EditorProgress", "activity-created");
         super.onCreate(state);
         Log.i("EditorProgress", "activity");
         String scenario = getIntent().getStringExtra("ime");

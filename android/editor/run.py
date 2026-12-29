@@ -161,7 +161,12 @@ def exercise(adb, apk, scenario="background"):
                 pid = adb("shell", "pidof", PACKAGE)
                 require(pid.isdecimal() and pid not in pids, "fresh process")
                 pids.add(pid)
-                events = wait_for(adb, pid, expected)
+                try:
+                    events = wait_for(adb, pid, expected)
+                finally:
+                    trace = adb("logcat", "-d", "-v", "raw", "--pid=" + pid, "EditorProgress:I", "*:S")
+                    print("ACTIVITY", pid, trace.splitlines(), flush=True)
+                require(trace.splitlines().count("activity-created") == 1, "single Activity launch")
                 info = [item for item in events if re.fullmatch("manifest-[0-9a-f]{64}", item)]
                 require(len(info) == 1, "single manifest")
                 if manifest is not None:
