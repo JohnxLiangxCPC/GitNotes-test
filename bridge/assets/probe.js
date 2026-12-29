@@ -9,8 +9,9 @@ async function run() {
   const raw = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true})
     .decode(Uint8Array.from(atob(input), c => c.charCodeAt(0)));
   const file = parseText(raw);
-  let tracker;
-  const view = createEditor(document.querySelector("main"), () => tracker.schedule(), file.doc);
+  let tracker, changed;
+  const scheduled = new Promise(resolve => { changed = resolve; });
+  const view = createEditor(document.querySelector("main"), () => { tracker.schedule(); changed(); }, file.doc);
   const text = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
   check(text() === raw, "open");
   const rows = await listDrafts();
@@ -45,8 +46,17 @@ async function run() {
   check(from >= 0, "selection");
   view.dispatch({selection: {anchor: from, head: from + 2}});
   view.focus();
+  await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 20)));
   check(document.execCommand("insertText", false, step === "save" ? "新版" : "草稿"), "input");
-  check(text() !== raw && await tracker.flush() && acknowledged === 1, "flush");
+  // The editing command can return before CodeMirror reads the DOM mutation.
+  let deadline;
+  await Promise.race([scheduled, new Promise((_, reject) => {
+    deadline = setTimeout(() => reject(Error("no-editor-change")), 6000);
+  })]);
+  clearTimeout(deadline);
+  check(text() !== raw, "unchanged");
+  check(await tracker.flush(), "flush");
+  check(acknowledged === 1, "ack-" + acknowledged);
   if (step === "save") check(await tracker.snapshot(raw), "backup");
   return text();
 }

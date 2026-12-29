@@ -47,7 +47,8 @@ fn editor_to_native_recovery() {
     assert_eq!(fs::read(&note).unwrap(), edited.as_bytes());
     println!("PASS saved exact bytes and rejected stale revision");
     let mut reopened = Document::open(&note).unwrap();
-    assert_eq!(exchange("draft", &reopened), draft);
+    let unsaved = exchange("draft", &reopened);
+    assert_eq!(unsaved, draft);
     assert_eq!(fs::read(&note).unwrap(), edited.as_bytes());
     let modified = fs::metadata(&note).unwrap().modified().unwrap();
     fs::write(&note, &external).unwrap();
@@ -56,7 +57,7 @@ fn editor_to_native_recovery() {
     assert_eq!(metadata.modified().unwrap(), modified);
     assert_eq!(metadata.len(), edited.len() as u64);
     assert_eq!(reopened.disk_status().unwrap(), DiskStatus::Modified);
-    let error = reopened.save(0, 1, draft.clone()).unwrap_err();
+    let error = reopened.save(0, 1, unsaved).unwrap_err();
     assert_eq!(error.to_string(), "原檔已被其他程式修改，請另存副本");
     assert_eq!(reopened.text(), edited);
     println!("PASS refused same-size external change at identical mtime");
