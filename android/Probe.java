@@ -1,6 +1,8 @@
 package dev.note.storageprobe;
 
 import android.app.Activity;
+import android.content.MutableContextWrapper;
+import android.view.ViewGroup;
 import android.os.Bundle;
 import android.system.Os;
 import android.util.Base64;
@@ -21,7 +23,16 @@ public final class Probe extends Activity {
 
 
     private static native void exercise(int phase);
-    private static boolean started;
+    private static int started;
+    private WebView current;
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        if (current == null) return null;
+        if (current.getParent() instanceof ViewGroup) ((ViewGroup)current.getParent()).removeView(current);
+        ((MutableContextWrapper)current.getContext()).setBaseContext(getApplicationContext());
+        return current;
+    }
+
     private boolean received;
     private boolean requested;
 
@@ -34,8 +45,19 @@ public final class Probe extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         final int phase = getIntent().getIntExtra("phase", 0);
-        if (started || phase < 1 || phase > 3) throw new IllegalStateException("unexpected duplicate or invalid phase");
-        started = true;
+        if (phase < 1 || phase > 3) throw new IllegalStateException("unknown phase");
+        Object retained = getLastNonConfigurationInstance();
+        if (started != 0) {
+            if (started != phase || !(retained instanceof WebView))
+                throw new IllegalStateException("new phase without a new process");
+            current = (WebView) retained;
+            ((MutableContextWrapper)current.getContext()).setBaseContext(this);
+            setContentView(current);
+            current.requestFocus();
+            Log.i("EditorFixture", "reattached existing WebView");
+            return;
+        }
+        started = phase;
         final File dir = getFilesDir();
         final String input;
         try {
@@ -44,7 +66,8 @@ public final class Probe extends Activity {
             exercise(phase * 2 - 1);
             input = Base64.encodeToString(Files.readAllBytes(new File(dir, "input").toPath()), Base64.NO_WRAP);
         } catch (Exception e) { throw new IllegalStateException(e); }
-        WebView web = new WebView(this);
+        WebView web = new WebView(new MutableContextWrapper(this));
+        current = web;
         Log.i("EditorFixture", WebView.getCurrentWebViewPackage().versionName);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);

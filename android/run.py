@@ -60,6 +60,8 @@ for phase in (1, 2, 3):
         if f'done{phase}' in entries:
             assert 'reply' not in entries and 'input' not in entries
             break
+        if not adb('shell', 'pidof', package, check=False).strip():
+            raise RuntimeError("app exited before checkpoint")
         time.sleep(.5)
     else:
         print(shell('logcat', '-d', '-s', 'EditorFixture:I', 'EditorProgress:I')[-1200:])
