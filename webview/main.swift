@@ -42,6 +42,7 @@ import AppKit
         let controls = config.userContentController
         controls.add(self, name: "checkpoint")
         controls.add(self, name: "digest")
+        controls.add(self, name: "manifest")
         let driver = try! String(contentsOf: assets.appendingPathComponent("driver.js"), encoding: .utf8)
         controls.addUserScript(WKUserScript(source: "const retryQuota = \(mode == "retry");\n" + driver,
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -85,7 +86,10 @@ import AppKit
             mark("failed-message")
             return
         }
-        if message.name == "digest" {
+        if message.name == "manifest" {
+            let sha = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+            mark("manifest-\(sha)")
+        } else if message.name == "digest" {
             // Custom origins don't reliably expose SubtleCrypto. Hash only the
             // synthetic test note in this process, without logging its content.
             let body = Data(text.utf8)

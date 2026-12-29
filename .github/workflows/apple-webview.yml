@@ -1,7 +1,7 @@
-name: Apple editor recovery
+name: Apple snapshot repair
 on:
   push:
-    branches: [apple-webview, macos-webview]
+    branches: [native-snapshot-repair]
     paths:
       - 'android/editor/**'
       - 'webview/**'
@@ -10,12 +10,12 @@ permissions:
   contents: read
 jobs:
   webkit:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 32
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(github.ref_name == 'macos-webview' && '["macos"]' || '["macos","iphone","ipad"]') }}
+        device: [macos, iphone, ipad]
     steps:
       - uses: actions/checkout@v6
         with:

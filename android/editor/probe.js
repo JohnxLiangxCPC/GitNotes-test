@@ -43,6 +43,60 @@ function rejectMetadata(id, expected) {
 }
 
 // Only the native host (or Chromium test driver) sends composition events.
+// Use the WebView's native clipboard, not synthetic DOM clipboard events.
+// Selection offsets refer to the editor's LF-normalized document.
+async function editClipboard() {
+  if ((await listDrafts()).length) throw Error();
+  const file = parseText(initial);
+  const view = createEditor(container, () => tracker.schedule(), file.doc);
+  const source = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
+  let saves = 0;
+  const tracker = trackDraft(view, { name, ...file }, (status) => {
+    if (status !== "saved") report("failed-clipboard-save");
+    else saves++;
+  }, () => report("failed-snapshot"));
+  let prior;
+  async function checkpoint(index, expected) {
+    await until(() => saves >= index);
+    const next = await readOnlyDraft();
+    if (saves !== index || next.text !== expected || source() !== expected ||
+        (prior && (prior.id !== next.draft.id || prior.revision === next.draft.revision))) {
+      throw Error();
+    }
+    prior = next.draft;
+  }
+  let cuts = 0;
+  let pastes = 0;
+  view.contentDOM.addEventListener("cut", (e) => { if (e.isTrusted) cuts++; }, true);
+  view.contentDOM.addEventListener("paste", (e) => { if (e.isTrusted) pastes++; }, true);
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await until(() => { view.focus(); return view.hasFocus; });
+  report("ready");
+  const full = initial + "a";
+  const part = full.slice(file.bom.length, full.indexOf("\t"));
+  const rest = full.slice(full.indexOf("\t"));
+  await checkpoint(1, full);
+  const head = view.state.doc.toString().indexOf("\t");
+  view.dispatch({ selection: { anchor: 0, head } });
+  await until(() => view.hasFocus && !getSelection().isCollapsed);
+  const range = view.state.selection.main;
+  if (view.state.doc.sliceString(range.from, range.to, file.separator) !== part) throw Error();
+  report("selected");
+  report("saved-1");
+  await checkpoint(2, file.bom + rest);
+  if (cuts !== 1 || pastes) throw Error();
+  report("cut");
+  await checkpoint(3, full);
+  report("undone");
+  await checkpoint(4, file.bom + rest);
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await until(() => view.hasFocus && getSelection().isCollapsed);
+  report("redone");
+  await checkpoint(5, file.bom + rest + part);
+  if (cuts !== 1 || pastes !== 1) throw Error();
+  report("pasted");
+}
+
 async function editIme(mode) {
   if ((await listDrafts()).length) throw Error();
   const file = parseText(initial);
@@ -103,60 +157,6 @@ async function editIme(mode) {
       source() !== final.text || final.draft.id !== base.draft.id ||
       final.draft.revision === base.draft.revision) throw Error();
   report("saved-2");
-}
-
-// Use the WebView's native clipboard, not synthetic DOM clipboard events.
-// Selection offsets refer to the editor's LF-normalized document.
-async function editClipboard() {
-  if ((await listDrafts()).length) throw Error();
-  const file = parseText(initial);
-  const view = createEditor(container, () => tracker.schedule(), file.doc);
-  const source = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
-  let saves = 0;
-  const tracker = trackDraft(view, { name, ...file }, (status) => {
-    if (status !== "saved") report("failed-clipboard-save");
-    else saves++;
-  }, () => report("failed-snapshot"));
-  let prior;
-  async function checkpoint(index, expected) {
-    await until(() => saves >= index);
-    const next = await readOnlyDraft();
-    if (saves !== index || next.text !== expected || source() !== expected ||
-        (prior && (prior.id !== next.draft.id || prior.revision === next.draft.revision))) {
-      throw Error();
-    }
-    prior = next.draft;
-  }
-  let cuts = 0;
-  let pastes = 0;
-  view.contentDOM.addEventListener("cut", (e) => { if (e.isTrusted) cuts++; }, true);
-  view.contentDOM.addEventListener("paste", (e) => { if (e.isTrusted) pastes++; }, true);
-  view.dispatch({ selection: { anchor: view.state.doc.length } });
-  await until(() => { view.focus(); return view.hasFocus; });
-  report("ready");
-  const full = initial + "a";
-  const part = full.slice(file.bom.length, full.indexOf("\t"));
-  const rest = full.slice(full.indexOf("\t"));
-  await checkpoint(1, full);
-  const head = view.state.doc.toString().indexOf("\t");
-  view.dispatch({ selection: { anchor: 0, head } });
-  await until(() => view.hasFocus && !getSelection().isCollapsed);
-  const range = view.state.selection.main;
-  if (view.state.doc.sliceString(range.from, range.to, file.separator) !== part) throw Error();
-  report("selected");
-  report("saved-1");
-  await checkpoint(2, file.bom + rest);
-  if (cuts !== 1 || pastes) throw Error();
-  report("cut");
-  await checkpoint(3, full);
-  report("undone");
-  await checkpoint(4, file.bom + rest);
-  view.dispatch({ selection: { anchor: view.state.doc.length } });
-  await until(() => view.hasFocus && getSelection().isCollapsed);
-  report("redone");
-  await checkpoint(5, file.bom + rest + part);
-  if (cuts !== 1 || pastes !== 1) throw Error();
-  report("pasted");
 }
 
 async function edit(quota) {
@@ -436,15 +436,149 @@ async function resumeMerge() {
   await receipt(editor.text());
 }
 
+// Compare WebView accessibility fields for an empty editor and one-line text.
+// The host sees only labels from this fixed test form, never a hierarchy dump.
+async function inspect() {
+  const original = "\ufeff# gn12cd34  \r\n\r\nalpha\r\n\r\n{{未知}} e\u0301  ";
+  const changed = original.replace("alpha", "bravo");
+  const saved = (await listDrafts()).length ? await readOnlyDraft() : null;
+  const file = parseText(saved ? saved.text : original);
+  const bar = document.createElement("div");
+  bar.innerHTML = '<button aria-label="Open">O</button><button>Restore</button>' +
+    '<span>sample.md</span><span role="group" aria-label="state"><span role="status">Initial</span></span>';
+  const preview = document.createElement("article");
+  preview.hidden = true;
+  container.before(bar, preview);
+  const status = bar.querySelector("[role=status]");
+  const view = createEditor(container, () => tracker.schedule(), file.doc);
+  const source = () => file.bom + view.state.doc.sliceString(0, undefined, file.separator);
+  const tracker = trackDraft(view, { name, ...file }, (event) => {
+    status.textContent = event;
+  }, () => report("failed-snapshot"));
+  if (saved) {
+    if (source() !== changed || saved.text !== changed) throw Error();
+    status.textContent = "Restored";
+    const restored = source();
+    report("restored");
+    document.addEventListener("keydown", event => {
+      if (event.repeat || event.key.toLowerCase() !== "x") return;
+      event.preventDefault();
+      tracker.dispose();
+      view.destroy();
+      const short = parseText(restored.replaceAll("\r\n\r\n", "\r\n"));
+      const control = createEditor(container, () => report("failed-control-edit"), short.doc);
+      const compact = short.bom + control.state.doc.sliceString(0, undefined, short.separator);
+      if (new Blob([compact]).size !== 40 || compact === restored) return report("failed-control");
+      report("control");
+      receipt(restored).catch(() => report("failed-digest"));
+    }, true);
+    return;
+  }
+  if (source() !== original) throw Error();
+  async function step(key) {
+    if (key === "a") {
+      // Synthetic rendering to inspect accessibility, not a Markdown parser.
+      preview.innerHTML = "<h1>gn12cd34</h1><p>alpha</p><p>{{未知}} e\u0301</p>";
+      preview.hidden = false;
+      container.hidden = true;
+      report("preview");
+    } else if (key === "c") {
+      preview.hidden = true;
+      container.hidden = false;
+      view.requestMeasure();
+      if (source() !== original || (await listDrafts()).length) throw Error();
+      await receipt(source());
+    } else if (key === "b") {
+      const {from, to} = view.state.doc.line(3);
+      view.focus();
+      view.dispatch({ changes: { from, to, insert: "bravo" } });
+      if (!(await tracker.flush()) || status.textContent !== "saved" || source() !== changed ||
+          (await readOnlyDraft()).text !== changed) throw Error();
+      report("saved");
+    } else if (key === "d") {
+      bar.querySelector("button").focus();
+      if (source() !== changed) throw Error();
+      await receipt(source());
+    }
+  }
+  document.addEventListener("keydown", event => {
+    event.preventDefault();
+    if (!event.repeat) step(event.key.toLowerCase()).catch(() => report("failed-step"));
+  }, true);
+  report("loaded");
+}
+
+async function checkSize() {
+  const input = "\ufeff# 救援 🌱  \r\n\r\n第二行 e\u0301  ";
+  const bytes = new Blob([input]).size;
+  const file = { name, ...parseText(input) };
+  const view = createEditor(container, () => report("failed-edit"), file.doc);
+  const track = data => trackDraft(view, data, value => {
+    if (value !== "saved") report("failed-status");
+  }, failed => { if (failed) report("failed-snapshot"); });
+  const first = !(await listDrafts()).length;
+  if (first) {
+    const tracker = track(file);
+    if (!await tracker.snapshot() || await tracker.snapshot()) throw Error();
+    const [record] = await listDrafts();
+    if (record.bytes !== bytes || bytes === input.length) throw Error();
+    // Change just the byte count, leaving the revision, checksum and text untouched.
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("gitnotes-recovery");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tx = db.transaction("notes", "readwrite");
+    tx.objectStore("notes").put({...record, bytes: input.length});
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    localStorage.setItem("first", record.id);
+    report("incorrect-size");
+    if (!await tracker.snapshot() || await tracker.snapshot()) throw Error();
+    tracker.dispose();
+    report("new-snapshot");
+    const restored = track({...file, recoverySource: record.id});
+    if (!await restored.flush()) throw Error();
+    restored.dispose();
+  }
+  const rows = await listDrafts();
+  const old = rows.find(item => item.bytes === input.length);
+  const hint = localStorage.getItem("first");
+  if (hint !== null && old?.id !== hint) return report("failed-id");
+  if (first && hint === null) return report("failed-first-id");
+  report(hint === null ? "hint-missing" : "hint-present");
+  if (rows.length !== 3 || old?.bytes !== input.length || old.kind !== "snapshot" ||
+      rows.filter(item => item.kind === "snapshot").length !== 2) return report("failed-list");
+  let draft;
+  for (const item of rows) {
+    const text = await readDraft(item);
+    if (text !== input || item.name !== name || item.bodyCrc32 === undefined ||
+        checksumMismatch(item, text) || (item !== old && item.bytes !== bytes)) return report("failed-metadata");
+    if (!item.kind) draft = text;
+  }
+  if (!draft) throw Error();
+  // Compare all three durable records on the host without trusting a second storage backend.
+  const manifest = rows.map(r => [r.id, r.revision, r.kind, r.bytes, r.bodyCrc32, r.timestamp]).sort();
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(manifest)));
+  report("manifest-" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""));
+  report(first ? "independent-draft" : "intact-after-restart");
+  await receipt(draft);
+}
+
 async function run() {
   switch (location.hash) {
+    case "#size": return checkSize();
+    case "#inspect": return inspect();
+    case "#clipboard": return editClipboard();
     case "#ime":
     case "#ime-cancel":
     case "#ime-stop": return editIme(location.hash.slice(1));
     case "#resume": return resumeMerge();
     case "#merge-stall": return editMerge(true);
     case "#merge": return editMerge();
-    case "#clipboard": return editClipboard();
     case "#recover": return recover();
     default: return edit(location.hash === "#quota");
   }

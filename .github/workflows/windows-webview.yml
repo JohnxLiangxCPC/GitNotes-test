@@ -1,7 +1,7 @@
-name: Windows clipboard recovery
+name: Windows snapshot repair
 on:
   push:
-    branches: [windows-clipboard]
+    branches: [native-snapshot-repair]
     paths:
       - 'webview/**'
       - 'android/editor/**'
@@ -29,4 +29,4 @@ jobs:
             if ($process.ExitCode -ne 0) { throw "WebView2 setup exit $($process.ExitCode)" }
           }
       - name: Exercise the bundled editor in WebView2
-        run: python webview/windows.py android/editor --disposable-clipboard
+        run: python webview/windows.py android/editor

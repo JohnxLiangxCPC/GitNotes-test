@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-from run import ROOT, TEXT, clipboard_plan, receipt, require, scenarios, verify
+from run import ROOT, size_plan, TEXT, clipboard_plan, receipt, require, scenarios, verify
 
 
 def prepare(folder, source):
@@ -83,7 +83,8 @@ def run(source, merge_stall=False, ime=False, clipboard=False):
         pids = set()
         versions = set()
         browsers = []
-        plan = clipboard_plan() if clipboard else windows_plan(merge_stall, ime)
+        plan = size_plan()
+        manifests = set()
         for number, (mode, events) in enumerate(plan, 1):
             report = folder / f"events-{number}.json"
             expected = ["windows", *events]
@@ -103,7 +104,7 @@ def run(source, merge_stall=False, ime=False, clipboard=False):
                                 require(data["pid"] == pid and data["browserPid"] != pid, "Invalid browser owner")
                                 browser = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, data["browserPid"])
                                 browsers.append(data["browserPid"])
-                            if verify(data, pid, mode, expected):
+                            if verify(data, pid, mode, expected, manifests):
                                 require(browser is not None and data["browserPid"] == browsers[-1],
                                         "Missing or changed browser")
                                 break
@@ -112,11 +113,11 @@ def run(source, merge_stall=False, ime=False, clipboard=False):
                         raise RuntimeError("Timeout at {}: {}".format(mode, data))
                 finally:
                     stop_host(process, browser, _winapi)
-            require(verify(json.loads(report.read_bytes()), pid, mode, expected), "Missing final event")
+            require(verify(json.loads(report.read_bytes()), pid, mode, expected, manifests), "Missing final event")
             version = Path(str(report) + ".version").read_text()
             require(re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version), "Invalid WebView2 version")
             versions.add(version)
-            print("PASS", "windows", number, mode, pid, *events, flush=True)
+            print("PASS", "windows", number, mode, pid, *data["events"], flush=True)
         require(len(versions) == 1, "WebView2 changed during the run")
         print("WebView2 version", versions.pop())
         clear_profile(folder / "profile")

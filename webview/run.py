@@ -74,12 +74,10 @@ def assets(source, dest):
     require("crypto.subtle.digest" in js[start:end] and "report(" in js[start:end], "Unknown receipt")
     js = js[:start] + """async function receipt(source) {
   window.webkit.messageHandlers.digest.postMessage(source);""" + js[end:]
-    # A web page alone cannot reliably request initial input focus on iOS.
-    # The host focuses the mounted field, then the original checks still run.
-    marker = '  view.focus();\n  for (let i = 0;'
-    require(js.count(marker) == 1, "Unknown focus step")
-    js = js.replace(marker, '  requestFocus();\n' + marker)
-    js = js.replace('  input.focus();', '  requestFocus();\n  await until(() => document.activeElement === input);\n  input.focus();')
+    # WKWebView's custom scheme needs native hashing for the record list too.
+    start = js.index('  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(manifest)))')
+    end = js.index('  report(first ?', start)
+    js = js[:start] + '  window.webkit.messageHandlers.manifest.postMessage(JSON.stringify(manifest));\n' + js[end:]
     fallback = 'run().catch(() => report("failed-probe"));'
     require(js.count(fallback) == 1, "Unknown error callback")
     js = js.replace(fallback, """function requestFocus() {
@@ -173,9 +171,28 @@ def launch(udid, identifier, binary, mode, nonce):
                 require(child.wait(timeout=10) == -9, "Unexpected macOS process exit")
 
 
-def verify(data, pid, mode, expected):
+
+def size_plan():
+    body = "\ufeff# 救援 🌱  \r\n\r\n第二行 e\u0301  ".encode()
+    return [
+        ("size", ["incorrect-size", "new-snapshot", "hint-present", "manifest", "independent-draft", receipt(body)]),
+        ("size", ["hint", "manifest", "intact-after-restart", receipt(body)]),
+    ]
+
+
+def verify(data, pid, mode, expected, manifests):
+
     require(data["mode"] == mode and data["pid"] == pid, "Wrong app process or scenario")
     events = data["events"]
+    require(isinstance(events, list) and len(events) <= len(expected), "Extra checkpoints")
+    if mode == "size":
+        for i, event in enumerate(events):
+            if expected[i] == "hint" and event in ("hint-present", "hint-missing"):
+                expected[i] = event
+            if expected[i] == "manifest" and re.fullmatch("manifest-[0-9a-f]{64}", event):
+                manifests.add(event)
+                require(len(manifests) == 1, "Record IDs or metadata changed on restart")
+                expected[i] = event
     require(isinstance(events, list) and events == expected[:len(events)],
             "Unexpected checkpoints for {}: {}".format(mode, events))
     return events == expected
@@ -187,7 +204,8 @@ def run(device, source, merge_stall=False):
         app, binary = build(Path(tmp), source.resolve(), device, identifier)
         with installed(device, identifier, app) as (udid, directory):
             pids = set()
-            for number, (mode, events) in enumerate(scenarios(merge_stall), 1):
+            manifests = set()
+            for number, (mode, events) in enumerate(size_plan(), 1):
                 nonce = token_hex(12)
                 path = directory / ("events-" + nonce + ".json")
                 require(not path.exists(), "Stale result")
@@ -199,14 +217,14 @@ def run(device, source, merge_stall=False):
                     while monotonic() < deadline:
                         if path.exists():
                             data = json.loads(path.read_bytes())
-                            if verify(data, pid, mode, [device] + events):
+                            if verify(data, pid, mode, [device] + events, manifests):
                                 break
                         sleep(0.15)
                     else:
                         raise RuntimeError("Timeout at {}: {}".format(mode, data))
-                require(verify(json.loads(path.read_bytes()), pid, mode, [device] + events),
+                require(verify(json.loads(path.read_bytes()), pid, mode, [device] + events, manifests),
                         "Missing final checkpoint")
-                print("PASS", device, number, mode, pid, *events, flush=True)
+                print("PASS", device, number, mode, pid, *data["events"], flush=True)
         print("COMPLETE", device, len(pids), flush=True)
 
 

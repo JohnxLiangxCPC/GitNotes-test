@@ -17803,16 +17803,16 @@ async function j2(e, t) {
 	}
 }
 async function M2(e, t, n, r, { candidate: i, preparedBytes: a }) {
-	let o = e.objectStore("notes"), s = e.objectStore("contents");
+	let o = e.objectStore("notes"), s = e.objectStore("contents"), c = a ?? new Blob([n]).size;
 	if (i !== void 0) {
 		let [e, a] = await Promise.all([o.get(i), s.get(i)]);
-		if (e && e.id === i && (t.kind !== "snapshot" || e.kind === "snapshot") && f2(e) && e.name === t.name && v2(e, r) && a === n) return !1;
+		if (e && e.id === i && (t.kind !== "snapshot" || e.kind === "snapshot") && f2(e) && e.name === t.name && (e.bytes === void 0 || e.bytes === c) && v2(e, r) && a === n) return !1;
 	}
-	let c = Ny(), l = a ?? new Blob([n]).size;
+	let l = Ny();
 	return await D2(e, () => s.put(n, t.id), () => o.put({
 		...t,
-		revision: c,
-		bytes: l,
+		revision: l,
+		bytes: c,
 		...t.mergeScope === void 0 ? { bodyCrc32: r } : { mergeCrc32: r }
 	})), !0;
 }
