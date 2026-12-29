@@ -1,5 +1,6 @@
-"""Detector under test. Only the package name differs from the mobile check."""
+"""Detector under test. Check the dedicated emulator package and lock observations to its process ID."""
 import re
+import time
 import xml.etree.ElementTree as ET
 
 PACKAGE = "dev.gitnotes.test.editor"
@@ -100,3 +101,21 @@ def snapshot_preview_visible(output, filename, prior):
     return (all(frame[0] <= x < right <= frame[2] and frame[1] <= y < bottom <= frame[3]
                 for x, y, right, bottom in rows)
             and all(previous[3] <= following[1] for previous, following in zip(rows, rows[1:])))
+
+
+def observed_page(adb, pid):
+    # The first accessibility connection can expose only the native WebView
+    # before its virtual page is ready. Never retry conflicting or partial data.
+    for attempt in range(3):
+        xml = adb("shell", "-tt", "uiautomator", "dump", "/dev/tty", timeout=30)
+        views = webview_nodes(xml)
+        if (attempt == 2 or len(views) != 1 or len(views[0]) or not visible_bounds(views[0])
+                or views[0].get("enabled") != "true"):
+            return xml
+        time.sleep(1)
+        if process(adb) != pid:
+            raise RuntimeError("Git Notes restarted while waiting for the accessible page")
+
+
+def process(adb):
+    return adb("shell", "pidof", PACKAGE)

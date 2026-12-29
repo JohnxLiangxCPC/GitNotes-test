@@ -4,11 +4,11 @@ from pathlib import Path
 import subprocess
 import time
 from xml.etree import ElementTree
-from preview import PACKAGE, snapshot_preview_visible
+from preview import PACKAGE, snapshot_preview_visible, observed_page
 
 
-def adb(*args):
-    return subprocess.check_output(["adb", "-s", "emulator-5580", *args], timeout=90, text=True).strip()
+def adb(*args, timeout=90):
+    return subprocess.check_output(["adb", "-s", "emulator-5580", *args], timeout=timeout, text=True).strip()
 
 
 def launch(recover, expected):
@@ -35,7 +35,12 @@ first = launch(False, "saved-prior")
 adb("shell", "am", "force-stop", PACKAGE)
 second = launch(True, "preview-ready")
 assert second != first
-xml = adb("shell", "-tt", "uiautomator", "dump", "/dev/tty")
+# The WebView reports the DOM before the window transition finishes.
+time.sleep(4)
+assert adb("shell", "pidof", PACKAGE) == second
+focus = [line for line in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus=" in line]
+assert len(focus) == 1 and PACKAGE + "/" in focus[0], "Fixture is not in the foreground"
+xml = observed_page(adb, second)
 assert adb("shell", "pidof", PACKAGE) == second
 # Log only our synthetic test hierarchy. No system UI or device identifiers.
 for node in ElementTree.fromstring(xml.partition("</hierarchy>")[0] + "</hierarchy>").iter("node"):
