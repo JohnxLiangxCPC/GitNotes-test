@@ -60,5 +60,4 @@ done
 # first boot settle before installing the test APK. Keep the single Activity
 # assertion and both cold process launches unchanged.
 sleep 40
-export EDITOR_CI_FOCUS=1
-python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario size
+python3 editor/snapshot.py

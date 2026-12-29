@@ -1,7 +1,7 @@
-name: Android recovery deletion
+name: Android snapshot preview
 on:
   push:
-    branches: [android-reviewed-deletion]
+    branches: [android-snapshot-preview]
     paths:
       - 'android/**'
       - '.github/workflows/android-webview.yml'
