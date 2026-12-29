@@ -1,0 +1,31 @@
+name: Cursor viewport regression tests
+on:
+  push:
+    branches: [android-caret-unit]
+permissions:
+  contents: read
+jobs:
+  caret:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Run the three viewport regressions
+        run: |
+          mkdir -p check/src check/tests
+          cp bridge/editorCaret.ts check/src/
+          cp bridge/editor-caret.mjs check/tests/
+          cd check
+          echo '{"type":"module","private":true}' > package.json
+          node --test tests/editor-caret.mjs
+      - name: Verify CodeMirror plugin typing
+        working-directory: check
+        run: |
+          npm install --ignore-scripts --no-fund --no-audit --no-save @codemirror/view@6.44.3 typescript@5.9.3
+          echo 'import { ViewPlugin } from "@codemirror/view"; import { observeCaret } from "./editorCaret"; ViewPlugin.define(observeCaret);' > src/plugin.ts
+          node_modules/.bin/tsc --strict --noEmit --skipLibCheck --target ES2022 --module esnext --moduleResolution bundler src/plugin.ts
