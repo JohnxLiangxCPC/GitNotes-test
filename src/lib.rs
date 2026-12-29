@@ -164,3 +164,6 @@ fn both_checks_start_at_offset_zero_even_on_identical_metadata() {
     drop(stage);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+#[cfg(test)]
+mod bridge;

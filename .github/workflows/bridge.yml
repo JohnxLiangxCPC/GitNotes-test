@@ -1,0 +1,33 @@
+name: Native editor file recovery
+on:
+  push:
+    branches: [windows-snapshot-roundtrip]
+permissions:
+  contents: read
+jobs:
+  webview2:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check the WebView2 runtime on this temporary runner
+        shell: pwsh
+        run: |
+          $paths = @("${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe", "$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe")
+          if (!(Get-ChildItem $paths -ErrorAction SilentlyContinue)) {
+            $installer = Join-Path $env:RUNNER_TEMP 'WebView2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $sig = Get-AuthenticodeSignature $installer
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Unexpected installer signature' }
+            $process = Start-Process $installer -ArgumentList '/silent','/install' -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "WebView2 setup exit $($process.ExitCode)" }
+          }
+      - name: Commit, refuse external overwrite and recover in a fresh process
+        shell: pwsh
+        run: |
+          dotnet publish bridge/windows -c Release -o build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PROBE = (Resolve-Path build/Probe.exe).Path
+          cargo test --locked --lib bridge::editor_to_native_recovery -- --ignored --exact --nocapture
