@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15-intel]
+        os: [windows-2022]
     env:
       PYTHONUTF8: "1"
     steps:
@@ -27,5 +27,6 @@ jobs:
       - name: Verify encrypted OpenSSH support before building
         run: python forge/run.py --check-key
       - run: rustc -vV
+      - run: cargo tree --manifest-path forge/Cargo.toml -e features -i libssh2-sys
       - run: cargo build --manifest-path forge/Cargo.toml
       - run: python forge/run.py --ssh

@@ -14,3 +14,7 @@ url = "=2.5.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 git2 = { version = "=0.20.4", features = ["vendored-libgit2"] }
+
+[target.'cfg(windows)'.dependencies]
+# libssh2's default WinCNG backend lacks Ed25519 support.
+libssh2-sys = { version = "=0.3.4", features = ["openssl-on-win32"] }
