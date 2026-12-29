@@ -46,14 +46,20 @@ async function run() {
   }, failed => { if (failed) send("error:snapshot"); });
   const from = view.state.doc.toString().indexOf(step === "save" ? "原文" : "新版");
   check(from >= 0, "selection");
+  for (let i = 0; i < 300 && !view.hasFocus; i++) {
+    view.focus();
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  check(view.hasFocus && document.hasFocus(), "focus");
   view.dispatch({selection: {anchor: from, head: from + 2}});
-  view.focus();
-  await new Promise(resolve => setTimeout(resolve, 80));
-  check(document.execCommand("insertText", false, step === "save" ? "新版" : "草稿"), "input");
-  // The editing command can return before CodeMirror reads the DOM mutation.
+  await new Promise(resolve => setTimeout(resolve, 150));
+  const sel = view.state.selection.main;
+  check(view.hasFocus && sel.from === from && sel.to === from + 2, "selection-lost");
+  console.log("input-ready:" + (view.contentDOM.editContext ? "context" : "dom"));
+  // Wait for CodeMirror to handle the WebView InputConnection commit.
   let deadline;
   await Promise.race([scheduled, new Promise((_, reject) => {
-    deadline = setTimeout(() => reject(Error("no-editor-change")), 6000);
+    deadline = setTimeout(() => reject(Error("no-editor-change")), 15000);
   })]);
   clearTimeout(deadline);
   check(text() !== raw, "unchanged");

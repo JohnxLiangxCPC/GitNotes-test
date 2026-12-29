@@ -67,7 +67,7 @@ for phase in (1, 2, 3):
     pid = shell('run-as', package, 'cat', f'files/done{phase}')
     assert pid.isdigit() and pid not in pids and pid == shell('pidof', package)
     pids.add(pid)
-    print(shell('logcat', '-d', '-s', 'EditorFixture:I')[-170:])
+    print(shell('logcat', '-d', '-s', 'EditorFixture:I')[-720:])
     verify(phase)
     shell('am', 'force-stop', '--user', '0', package)
     for _ in range(30):

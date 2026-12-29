@@ -23,6 +23,13 @@ public final class Probe extends Activity {
     private static native void exercise(int phase);
     private static boolean started;
     private boolean received;
+    private boolean requested;
+
+    private void fail(String reason) {
+        try {
+            Files.write(new File(getFilesDir(), "failure").toPath(), reason.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) { throw new IllegalStateException(e); }
+    }
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -81,12 +88,35 @@ public final class Probe extends Activity {
             public boolean onConsoleMessage(ConsoleMessage msg) {
                 String value = msg.message();
 
-                if (value.startsWith("test-result:")) {
+                if (value.equals("input-ready:context") || value.equals("input-ready:dom")) {
+                    if (phase == 3 || requested) {
+                        fail("unexpected input request");
+                        return true;
+                    }
+                    requested = true;
+                    Log.i("EditorFixture", value);
+                    web.post(() -> {
+                        if (!web.hasWindowFocus() || !web.hasFocus()) {
+                            fail("unfocused WebView");
+                            return;
+                        }
+                        android.view.inputmethod.InputConnection inputConnection =
+                            web.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                        if (inputConnection == null) { fail("missing input connection"); return; }
+                        Runnable commit = () -> {
+                            if (!inputConnection.commitText(phase == 1 ? "新版" : "草稿", 1))
+                                fail("input connection refused commit");
+                        };
+                        android.os.Handler handler = inputConnection.getHandler();
+                        if (handler == null) commit.run();
+                        else if (!handler.post(commit)) fail("input queue closed");
+                    });
+                } else if (value.startsWith("test-result:")) {
                     if (received) throw new IllegalStateException("repeated editor reply");
                     received = true;
                     String result = new String(Base64.decode(value.substring(12), Base64.DEFAULT),
                                                StandardCharsets.UTF_8);
-                    if (!result.startsWith("ok:")) throw new IllegalStateException(result);
+                    if (!result.startsWith("ok:")) { fail(result); return true; }
                     try {
                         Files.write(new File(dir, "reply").toPath(), result.substring(3).getBytes(StandardCharsets.UTF_8));
                         exercise(phase * 2);
