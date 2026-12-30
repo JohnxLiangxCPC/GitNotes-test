@@ -22,6 +22,7 @@ public final class EditorActivity extends Activity {
     // Drive only this fixture's focused WebView, through the connection it
     // supplied to Android. No keyboard installation or system IME changes.
     private InputConnection connection;
+    private WebView editorWebView;
     private AlertDialog dialog;
     private WebView interruptedView;
 
@@ -78,6 +79,21 @@ public final class EditorActivity extends Activity {
         })) Log.i("EditorFixture", "failed-input-handler");
     }
 
+    // Forward the lifecycle to the WebView as the Android app host does.
+    @Override
+    protected void onPause() {
+        super.onPause();
+        Log.i("EditorProgress", "paused");
+        editorWebView.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Log.i("EditorProgress", "resumed");
+        editorWebView.onResume();
+    }
+
     @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
@@ -119,6 +135,7 @@ public final class EditorActivity extends Activity {
                 return input;
             }
         };
+        editorWebView = web;
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowContentAccess(false);
