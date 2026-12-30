@@ -1,16 +1,23 @@
 package dev.example.probe;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.webkit.WebView;
 import android.webkit.WebChromeClient;
 import android.webkit.ConsoleMessage;
 import android.os.Bundle;
 import android.util.Log;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 public final class Check extends Activity {
     // Both apps use the same Java class name. Authorities must remain private
@@ -56,6 +63,70 @@ public final class Check extends Activity {
         web.loadDataWithBaseURL(base, html, "text/html", "utf-8", null);
     }
 
+    private static String digest(byte[] bytes) throws Exception {
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+        StringBuilder hex = new StringBuilder();
+        for (byte b : hash) hex.append(String.format("%02x", b & 255));
+        return hex.toString();
+    }
+
+    private void select(String action) {
+        Intent picker;
+        if ("open".equals(action)) {
+            picker = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed"})
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+        } else {
+            if (!action.matches("p[0-9a-f]{8}\\.zip")) throw new IllegalArgumentException();
+            picker = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
+                    .putExtra(Intent.EXTRA_TITLE, action);
+        }
+        startActivityForResult(picker.addCategory(Intent.CATEGORY_OPENABLE), "open".equals(action) ? 1 : 2);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        String tag = "picker " + android.os.Process.myPid() + " ";
+        if (result == RESULT_CANCELED) {
+            Log.i("RetentionCheck", tag + "cancelled");
+            return;
+        }
+        try {
+            Uri uri = data.getData();
+            if (result != RESULT_OK || !"content".equals(uri.getScheme())) throw new IllegalStateException();
+            Path root = getFilesDir().toPath();
+            if (request == 2) {
+                byte[] note = Files.readAllBytes(root.resolve("離線 筆記.md"));
+                CRC32 crc = new CRC32();
+                crc.update(note);
+                ZipEntry item = new ZipEntry("日記.md");
+                item.setMethod(ZipEntry.STORED);
+                item.setSize(note.length);
+                item.setCrc(crc.getValue());
+                try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "rw")) {
+                    if (fd.getStatSize() != 0) throw new IllegalStateException("Occupied");
+                    try (ZipOutputStream out = new ZipOutputStream(new ParcelFileDescriptor.AutoCloseOutputStream(fd))) {
+                        out.putNextEntry(item);
+                        out.write(note);
+                        out.closeEntry();
+                    }
+                }
+                Log.i("RetentionCheck", tag + "saved");
+            } else if (request == 1) {
+                if (checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+                    throw new IllegalStateException("No read grant");
+                try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                    Files.copy(stream, root.resolve("copy.zip"));
+                }
+                Files.write(root.resolve("source"), uri.toString().getBytes(StandardCharsets.UTF_8),
+                        StandardOpenOption.CREATE_NEW);
+                Log.i("RetentionCheck", tag + "copied");
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         try {
@@ -65,6 +136,11 @@ public final class Check extends Activity {
                     || provider.applicationInfo.uid != android.os.Process.myUid())
                 throw new IllegalStateException("Unexpected provider owner");
             Path file = getFilesDir().toPath().resolve("離線 筆記.md");
+            String action = getIntent().getStringExtra("picker");
+            if (action != null) {
+                if (state == null) select(action);
+                return;
+            }
             String nonce = getIntent().getStringExtra("seed");
             if (nonce != null && state == null) {
                 if (!nonce.matches("[0-9a-f]{32}")) throw new IllegalArgumentException();
@@ -73,12 +149,18 @@ public final class Check extends Activity {
             }
             inspect(nonce);
             byte[] bytes = Files.readAllBytes(file);
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
-            StringBuilder hex = new StringBuilder();
-            for (byte b : hash) hex.append(String.format("%02x", b & 255));
+            Path copy = file.resolveSibling("copy.zip");
+            if (Files.exists(copy)) {
+                Uri source = Uri.parse(new String(Files.readAllBytes(file.resolveSibling("source")),
+                        StandardCharsets.UTF_8));
+                if (checkCallingOrSelfUriPermission(source, Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
+                        || !getContentResolver().getPersistedUriPermissions().isEmpty())
+                    throw new IllegalStateException("Grant survived stop");
+                Log.i("RetentionCheck", "private " + android.os.Process.myPid() + " " + digest(Files.readAllBytes(copy)));
+            }
             long first = getPackageManager().getPackageInfo(getPackageName(), 0).firstInstallTime;
             Log.i("RetentionCheck", "observed " + android.os.Process.myPid() + " " + first +
-                  " " + bytes.length + " " + hex);
+                  " " + bytes.length + " " + digest(bytes));
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

@@ -1,11 +1,14 @@
 """Only a fresh disposable CI emulator. No user device or Git Notes package."""
 from pathlib import Path
 from hashlib import sha256
+from io import BytesIO
 import re
 import secrets
 import subprocess
 import sys
 from time import sleep
+import xml.etree.ElementTree as ET
+from zipfile import ZIP_STORED, ZipFile
 
 if not __debug__:
     raise RuntimeError("checks required")
@@ -45,11 +48,69 @@ seeds = {p: secrets.token_hex(16) for p in (primary, secondary)}
 assert seeds[primary] != seeds[secondary]
 installed, owners_by_package = {}, {}
 pids = set()
+copied = None
+
+
+def note(package):
+    return ("\ufeff# 日記 🌱  \r\n\r\n" + seeds[package] + "\r\ne\u0301\t  ").encode()
+
+
+def select(package, filename, expected):
+    save = expected == "saved"
+    args = ["-n", package + activity, "--es", "picker", filename if save else "open"]
+    assert "Status: ok" in shell("am", "start", "-W", *args)
+    pid = shell("pidof", package)
+    assert pid.isdecimal() and pid not in pids
+    pids.add(pid)
+    sent = roots = False
+    labels = []
+    for _ in range(30):
+        result = re.findall(r"^picker " + pid + r" (\w+)$",
+                            shell("logcat", "-d", "-v", "raw", "-s", "RetentionCheck:I"), re.M)
+        if result:
+            assert sent and result == [expected], result
+            shell("am", "force-stop", package)
+            print("PASS picker", expected, package, pid, flush=True)
+            return
+        sleep(.5)
+        if sent:
+            continue
+        xml = adb("shell", "uiautomator", "dump", "/dev/tty", check=False).stdout
+        if b"</hierarchy>" not in xml:
+            continue
+        tree = ET.fromstring(xml[:xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
+        nodes = [n for n in tree.iter("node") if n.get("package") in
+                 ("com.android.documentsui", "com.google.android.documentsui") and n.get("enabled") == "true"]
+        labels = [n.get("text") or n.get("content-desc") for n in nodes]
+        if not nodes:
+            continue
+        if expected == "cancelled":
+            shell("input", "keyevent", "BACK")
+            sent = True
+            continue
+        if save:
+            if filename not in labels and filename[:-4] not in labels:
+                continue
+            target = "save"
+        elif filename in labels:
+            target = filename
+        else:
+            target = "downloads" if roots else "show roots"
+        matches = [n for n, label in zip(nodes, labels) if label and label.lower() == target]
+        if len(matches) != 1:
+            continue
+        x, y, right, bottom = map(int, re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
+                                                    matches[0].get("bounds")).groups())
+        assert x < right and y < bottom
+        shell("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+        roots = target == "show roots"
+        sent = save or target == filename
+    raise RuntimeError(f"Missing {expected} receipt, tapped={sent}, picker labels={labels}")
 
 
 def observe(package, name, rejection=None):
     nonce = seeds[package]
-    raw = ("\ufeff# 日記 🌱  \r\n\r\n" + nonce + "\r\ne\u0301\t  ").encode()
+    raw = note(package)
     draft = ("\ufeff# 草稿 🌙  \r\n" + nonce + "\r\ne\u0301\t  ").encode()
     expected = f"restored {len(draft)} {sha256(draft).hexdigest()}"
     fresh = package not in installed
@@ -93,6 +154,8 @@ def observe(package, name, rejection=None):
             break
         sleep(.3)
     assert match, "missing receipt"
+    imported = re.findall(r"^private " + pid + r" ([0-9a-f]{64})$", logs, re.M)
+    assert imported == ([copied] if package == secondary and copied else []), "Unexpected ZIP after restart"
     first = int(match[1])
     assert first > 0 and int(match[2]) == len(raw) and match[3] == sha256(raw).hexdigest()
     identity = (uid, stamps[0], first)
@@ -132,6 +195,21 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
                      ("parallel-update", None)]:
     observe(secondary, name, reason)
     assert owners_by_package[secondary][0] != uid
+    if name == "parallel":
+        filename = "p" + secrets.token_hex(4) + ".zip"
+        path = "/sdcard/Download/" + filename
+        assert shell("test", "!", "-e", path) == ""
+        select(primary, filename, "saved")
+        archive = adb("exec-out", "cat", path).stdout
+        with ZipFile(BytesIO(archive)) as z:
+            assert z.namelist() == ["日記.md"] and z.getinfo("日記.md").compress_type == ZIP_STORED
+            assert z.read("日記.md") == note(primary)
+        select(secondary, filename, "cancelled")
+        observe(secondary, None)
+        select(secondary, filename, "copied")
+        copied = sha256(archive).hexdigest()
     observe(primary, None)
     observe(secondary, None)
+    assert adb("exec-out", "cat", path).stdout == archive
+    print("PASS private ZIP after grant expiry, unchanged export after", name, flush=True)
     print("PASS isolated private files and WebView drafts after", name, flush=True)
