@@ -1,7 +1,7 @@
-name: Android multiline recovery
+name: Android IME focus recovery
 on:
   push:
-    branches: [android-multiline-webview]
+    branches: [android-ime-focus]
     paths:
       - 'android/**'
       - '.github/workflows/android-webview.yml'
@@ -21,5 +21,5 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Run a local recovery page in the system WebView
+      - name: Interrupt composition with a native dialog and reopen the draft
         run: bash android/test.sh ${{ matrix.api }}

@@ -10,7 +10,8 @@ from zipfile import ZipFile
 
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
-IME_FINISH = {"ime": "saved-2", "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
+IME_FINISH = {"ime": "saved-2", "ime-focus": "saved-2",
+              "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
 SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
 
 
@@ -103,9 +104,12 @@ def verify_events(events, scenario="background"):
     expected = ["ready", "edited-1", "saved-1", "edited-2"]
     if scenario in IME_FINISH:
         expected = ["ready"]
-        if scenario != "ime":
+        if scenario in ("ime-cancel", "ime-stop"):
             expected.append("selected")
         expected.extend(["saved-1", "held-phonetic", "held-candidate"])
+        if scenario == "ime-focus":
+            expected.extend(["window-blurred", "window-refocused"])
+            expected.append("already-ended" if "already-ended" in events else "finish-composition")
         if scenario != "ime-stop":
             expected.append(IME_FINISH[scenario])
     elif scenario == "clipboard":
@@ -129,6 +133,8 @@ def recovery_events(scenario):
         return [receipt("\ufeff\t  \r\nenda# 測試 📝  \r\n\r\n中文 e\u0301".encode())]
     if scenario == "ime":
         return [receipt(EXPECTED.removesuffix(b"b") + "妳📝".encode())]
+    if scenario == "ime-focus":
+        return [receipt(EXPECTED.removesuffix(b"b") + "你".encode())]
     if scenario in ("merge", "merge-stall"):
         return ["scope-rejected", "previewed", "cancelled", "loaded-and-retained", RECEIPT]
     return [PREVIOUS if scenario in ("quota-close", "ime-stop", "ime-cancel") else RECEIPT]

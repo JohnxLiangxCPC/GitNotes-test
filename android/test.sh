@@ -57,4 +57,4 @@ done
 "${device[@]}" shell dumpsys webviewupdate | grep 'Current WebView package'
 "${device[@]}" shell input keyevent 82
 export EDITOR_CI_FOCUS=1
-python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario inspect
+python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario ime-focus

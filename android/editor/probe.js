@@ -118,7 +118,7 @@ async function editIme(mode) {
   await until(() => saves === 1);
   const base = await readOnlyDraft();
   if (base.text !== initial + "a" || source() !== base.text) throw Error();
-  const replace = mode !== "ime";
+  const replace = mode === "ime-stop" || mode === "ime-cancel";
   if (replace) {
     view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
     // Wait until the selection has reached the editable DOM before the
@@ -128,6 +128,11 @@ async function editIme(mode) {
     report("selected");
   }
   const prefix = replace ? file.bom : base.text;
+  const focusEvents = [];
+  if (mode === "ime-focus") {
+    window.addEventListener("blur", () => focusEvents.push("blur"));
+    window.addEventListener("focus", () => focusEvents.push("focus"));
+  }
   report("saved-1");
   for (const [value, stage] of [["ni", "phonetic"], ["你", "candidate"]]) {
     await until(() => view.compositionStarted && source() === prefix + value);
@@ -141,6 +146,19 @@ async function editIme(mode) {
     report("held-" + stage);
   }
   if (mode === "ime-stop") return; // The controller kills this process with the candidate active.
+  if (mode === "ime-focus") {
+    await until(() => focusEvents.length && !document.hasFocus());
+    // Keep the native dialog open through a complete draft debounce.
+    await new Promise((resolve) => setTimeout(resolve, 950));
+    if (document.hasFocus() || focusEvents.join() !== "blur" || source() !== prefix + "你" ||
+        (!ends && (saves !== 1 || (await readOnlyDraft()).text !== base.text))) throw Error();
+    report("window-blurred");
+    await until(() => document.hasFocus() && view.hasFocus && focusEvents.length === 2);
+    if (focusEvents.join() !== "blur,focus" || source() !== prefix + "你") throw Error();
+    report("window-refocused");
+    // Android may finish composition on its own when focus changes.
+    report(ends ? "already-ended" : "finish-composition");
+  }
   if (mode === "ime-cancel") {
     await until(() => ends === 1 && !view.compositionStarted && source() === base.text);
     if (!await tracker.flush()) throw Error();
@@ -153,7 +171,8 @@ async function editIme(mode) {
   }
   await until(() => !view.compositionStarted && saves === 2);
   const final = await readOnlyDraft();
-  if (starts !== 1 || ends !== 1 || final.text !== base.text + "妳📝" ||
+  const suffix = mode === "ime-focus" ? "你" : "妳📝";
+  if (starts !== 1 || ends !== 1 || final.text !== base.text + suffix ||
       source() !== final.text || final.draft.id !== base.draft.id ||
       final.draft.revision === base.draft.revision) throw Error();
   report("saved-2");
@@ -513,6 +532,7 @@ async function run() {
     case "#inspect": return inspect();
     case "#clipboard": return editClipboard();
     case "#ime":
+    case "#ime-focus":
     case "#ime-cancel":
     case "#ime-stop": return editIme(location.hash.slice(1));
     case "#resume": return resumeMerge();

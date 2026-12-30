@@ -1,6 +1,7 @@
 package dev.gitnotes.test.editor;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.os.Handler;
 import android.view.inputmethod.EditorInfo;
@@ -21,6 +22,7 @@ public final class EditorActivity extends Activity {
     // Drive only this fixture's focused WebView, through the connection it
     // supplied to Android. No keyboard installation or system IME changes.
     private InputConnection connection;
+    private AlertDialog dialog;
 
     private void compose(WebView view, String mark, String mode) {
         String text;
@@ -29,7 +31,23 @@ public final class EditorActivity extends Activity {
             case "fixture:held-phonetic": text = "你"; break;
             case "fixture:held-candidate":
                 if ("ime-stop".equals(mode)) return;
+                if ("ime-focus".equals(mode)) {
+                    dialog = new AlertDialog.Builder(this).setMessage("Pause input").show();
+                    return;
+                }
                 text = "ime-cancel".equals(mode) ? "" : "妳📝";
+                break;
+            case "fixture:window-blurred":
+                if (dialog == null || !dialog.getWindow().getDecorView().hasWindowFocus()
+                        || view.hasWindowFocus()) {
+                    Log.i("EditorFixture", "failed-dialog-focus");
+                    return;
+                }
+                dialog.dismiss();
+                dialog = null;
+                return;
+            case "fixture:finish-composition":
+                text = null;
                 break;
             default: return;
         }
@@ -41,6 +59,10 @@ public final class EditorActivity extends Activity {
         Handler handler = target.getHandler();
         if (handler == null) handler = view.getHandler();
         if (!handler.post(() -> {
+            if (text == null) {
+                if (!target.finishComposingText()) Log.i("EditorFixture", "failed-finish");
+                return;
+            }
             boolean ok = mark.equals("fixture:held-candidate") && "ime".equals(mode)
                     ? target.commitText(text, 1) : target.setComposingText(text, 1);
             if (!ok) Log.i("EditorFixture", "failed-input-operation");
@@ -66,7 +88,8 @@ public final class EditorActivity extends Activity {
         super.onCreate(state);
         Log.i("EditorProgress", "activity");
         String scenario = getIntent().getStringExtra("ime");
-        boolean ime = "ime".equals(scenario) || "ime-cancel".equals(scenario) || "ime-stop".equals(scenario);
+        boolean ime = "ime".equals(scenario) || "ime-cancel".equals(scenario)
+                || "ime-stop".equals(scenario) || "ime-focus".equals(scenario);
         WebView web = new WebView(this) {
             @Override
             public InputConnection onCreateInputConnection(EditorInfo info) {
