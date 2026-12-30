@@ -22,6 +22,8 @@ public class Tint extends Activity {
             }
         });
         setContentView(page);
+        page.setFocusableInTouchMode(true);
+        page.requestFocus();
         try (Scanner input = new Scanner(getAssets().open("tint.js"), "UTF-8")) {
             String js = input.useDelimiter("\\A").next();
             page.loadDataWithBaseURL("https://example.invalid/", "<!doctype html><meta name=viewport content='width=device-width'><body><script>" +

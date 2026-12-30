@@ -17,8 +17,15 @@ a.className = b.className = 'item';
 b.textContent = '遠足'.repeat(30) + '.md';
 const mixed = CSS.supports('background', 'color-mix(in srgb, teal, transparent)');
 function check(test, name) { if (!test) throw Error(name); }
-requestAnimationFrame(() => {
+const deadline = performance.now() + 10000;
+requestAnimationFrame(function verify() {
   try {
+    // Android can paint the first frame before the activity has window focus.
+    if (!document.hasFocus() && performance.now() < deadline) {
+      requestAnimationFrame(verify);
+      return;
+    }
+    check(document.hasFocus(), 'WebView focus');
     let count = 0;
     for (const dark of [false, true]) {
       document.body.classList.toggle('night', dark);
@@ -33,7 +40,8 @@ requestAnimationFrame(() => {
         on.setAttribute('aria-current', 'page');
         off.focus();
         const active = getComputedStyle(on), other = getComputedStyle(off);
-        check(document.activeElement === off && other.outlineStyle === 'solid', 'separate focus');
+        check(document.activeElement === off && off.matches(':focus'), 'separate focus');
+        check(other.outlineStyle === 'solid', 'outline ' + other.outlineStyle);
         check(active.backgroundColor === 'rgba(' + rgb + ', 0.2)', 'tint');
         check(active.boxShadow.includes('inset') && active.boxShadow.includes(rgb), 'marker');
         check(other.backgroundColor === clear && other.boxShadow === 'none', 'unselected');
