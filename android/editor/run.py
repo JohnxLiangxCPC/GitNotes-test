@@ -11,7 +11,7 @@ from zipfile import ZipFile
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
 IME_FINISH = {"ime": "saved-2", "ime-focus": "saved-2",
-              "ime-home": "held-hidden", "ime-resume-cancel": "restored-selection",
+              "ime-home": "held-hidden", "merge-ime-home": "held-hidden", "ime-resume-cancel": "restored-selection",
               "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
 SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
 
@@ -106,10 +106,10 @@ def verify_events(events, scenario="background"):
     expected = ["ready", "edited-1", "saved-1", "edited-2"]
     if scenario in IME_FINISH:
         expected = ["ready"]
-        if scenario in ("ime-cancel", "ime-stop", "ime-home", "ime-resume-cancel"):
+        if scenario in ("ime-cancel", "ime-stop", "ime-home", "merge-ime-home", "ime-resume-cancel"):
             expected.append("selected")
         expected.extend(["saved-1", "held-phonetic", "held-candidate"])
-        if scenario == "ime-home":
+        if scenario in ("ime-home", "merge-ime-home"):
             expected.append("hidden")
         if scenario == "ime-resume-cancel":
             expected.extend(["hidden", "held-hidden"])
@@ -147,8 +147,9 @@ def recovery_events(scenario):
         return [receipt(EXPECTED.removesuffix(b"b") + "妳📝".encode())]
     if scenario == "ime-focus":
         return [receipt(EXPECTED.removesuffix(b"b") + "你".encode())]
-    if scenario in ("merge", "merge-stall"):
-        return ["scope-rejected", "previewed", "cancelled", "loaded-and-retained", RECEIPT]
+    if scenario in ("merge", "merge-stall", "merge-ime-home"):
+        saved = PREVIOUS if scenario == "merge-ime-home" else RECEIPT
+        return ["scope-rejected", "previewed", "cancelled", "loaded-and-retained", saved]
     prior = ("quota-close", "ime-stop", "ime-cancel", "ime-home", "ime-resume-cancel")
     return [PREVIOUS if scenario in prior else RECEIPT]
 
@@ -182,7 +183,7 @@ def exercise(adb, apk, scenario="background"):
         adb("shell", "input", "keyevent", "KEYCODE_A")
         wait_for(adb, pid, "saved-1")
         await_focus(adb, pid)
-        if scenario in ("ime-home", "ime-resume-cancel"):
+        if scenario in ("ime-home", "merge-ime-home", "ime-resume-cancel"):
             verify_events(wait_for(adb, pid, "held-candidate"), "ime-stop")
             await_focus(adb, pid)
             adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -222,14 +223,14 @@ def exercise(adb, apk, scenario="background"):
             adb("shell", "input", "keyevent", "KEYCODE_B", "KEYCODE_HOME")
             events = wait_for(adb, pid, "saved-2")
         print("Edit phase", scenario, events, flush=True)
-        if scenario in ("ime-home", "ime-resume-cancel"):
+        if scenario in ("ime-home", "merge-ime-home", "ime-resume-cancel"):
             progress = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
             print("WebView events", [mark for mark in progress.splitlines() if mark.startswith("input:")],
                   flush=True)
         verify_events(events, scenario)
         adb("shell", "am", "force-stop", PACKAGE)
         require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "force stop")
-        second = launch(adb, True, merge=merge)
+        second = launch(adb, True, merge=merge, ime=scenario if scenario == "merge-ime-home" else "none")
         require(second != pid, "new process")
         expected = recovery_events(scenario)
         require(wait_for(adb, second, expected[-1]) == expected, "recovered bytes")

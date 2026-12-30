@@ -33,7 +33,7 @@ public final class EditorActivity extends Activity {
             case "fixture:held-phonetic": text = "你"; break;
             case "fixture:held-candidate":
                 if ("ime-stop".equals(mode) || "ime-home".equals(mode)
-                        || "ime-resume-cancel".equals(mode)) return;
+                        || "merge-ime-home".equals(mode) || "ime-resume-cancel".equals(mode)) return;
                 if ("ime-focus".equals(mode)) {
                     interruptedView = view;
                     dialog = new AlertDialog.Builder(this).setMessage("Pause input").create();
@@ -130,7 +130,8 @@ public final class EditorActivity extends Activity {
         String scenario = getIntent().getStringExtra("ime");
         boolean ime = "ime".equals(scenario) || "ime-cancel".equals(scenario)
                 || "ime-stop".equals(scenario) || "ime-focus".equals(scenario)
-                || "ime-home".equals(scenario) || "ime-resume-cancel".equals(scenario);
+                || "ime-home".equals(scenario) || "ime-resume-cancel".equals(scenario)
+                || "merge-ime-home".equals(scenario);
         WebView web = new WebView(this) {
             @Override
             public InputConnection onCreateInputConnection(EditorInfo info) {
@@ -198,6 +199,7 @@ public final class EditorActivity extends Activity {
         String mode = getIntent().getBooleanExtra("inspect", false) ? "inspect"
                 : getIntent().getBooleanExtra("stall", false) && !recover ? "merge-stall"
                 : getIntent().getBooleanExtra("merge", false) ? (recover ? "resume" : "merge")
+                : recover && "merge-ime-home".equals(scenario) ? "resume-ime"
                 : recover ? "recover"
                 : getIntent().getBooleanExtra("clipboard", false) ? "clipboard"
                 : ime ? scenario

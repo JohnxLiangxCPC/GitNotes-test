@@ -66,7 +66,7 @@ done
 export EDITOR_CI_FOCUS=1
 python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario ime-focus
 failed=0
-for scenario in ime-home ime-resume-cancel; do
+for scenario in ime-home ime-resume-cancel merge-ime-home; do
   python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario "$scenario" || failed=1
 done
 exit "$failed"

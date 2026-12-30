@@ -461,7 +461,44 @@ async function rescuePending(editor, last, expected, fault) {
   report("saved-2");
 }
 
-async function editMerge(blocked = false) {
+async function interruptMerge(input, editor, base, expected) {
+  let starts = 0, ends = 0, paused = false, resumed = false;
+  input.addEventListener("compositionstart", () => starts++);
+  input.addEventListener("compositionend", () => {
+    ends++;
+    console.log("input:compositionend");
+  });
+  window.addEventListener("gitnotes-android-pause", () => {
+    paused = true;
+    console.log("input:pause");
+  });
+  window.addEventListener("gitnotes-android-resume", () => { if (paused) resumed = true; });
+  input.select();
+  await until(() => document.activeElement === input && input.selectionStart === 0 &&
+    input.selectionEnd === input.value.length && input.value === parseText(expected).doc);
+  report("selected");
+  report("saved-1");
+  async function unchanged() {
+    const draft = await storedMerge(expected);
+    if (editor.text() !== expected || draft.id !== base.id || draft.revision !== base.revision)
+      throw Error();
+  }
+  for (const [value, stage] of [["ni", "phonetic"], ["你", "candidate"]]) {
+    await until(() => input.value === value && starts === 1);
+    await new Promise((done) => setTimeout(done, 950));
+    await unchanged();
+    if (paused || document.hidden || ends || starts !== 1 || input.value !== value) throw Error();
+    report("held-" + stage);
+  }
+  await until(() => document.hidden && paused);
+  report("hidden");
+  await new Promise((done) => setTimeout(done, 1500));
+  await unchanged();
+  if (resumed || !document.hidden || starts !== 1 || ends > 1) throw Error();
+  report("held-hidden");
+}
+
+async function editMerge(blocked = false, ime = false) {
   if ((await listDrafts()).length) throw Error();
   const editor = mountMerge(container, scope, initial);
   const input = await until(() => container.querySelector("textarea"));
@@ -474,10 +511,11 @@ async function editMerge(blocked = false) {
   for (const suffix of ["a", "ab"]) {
     const expected = initial + suffix;
     await until(() => editor.text() === expected);
-    report("edited-" + suffix.length);
+    if (!ime) report("edited-" + suffix.length);
     if (fault) return rescuePending(editor, last, expected, fault);
     await until(() => container.textContent.includes("已保存至救援草稿"));
     const draft = await storedMerge(expected);
+    if (ime) return interruptMerge(input, editor, draft, expected);
     if (last && (last.id !== draft.id || last.revision === draft.revision)) throw Error();
     last = draft;
     if (blocked) fault = rejectMetadata(draft.id, expected + "b");
@@ -485,8 +523,7 @@ async function editMerge(blocked = false) {
   }
 }
 
-async function resumeMerge() {
-  const expected = initial + "ab";
+async function resumeMerge(expected = initial + "ab") {
   const original = await storedMerge(expected);
   if (await readDraft(original, other).then(() => true, () => false)) throw Error();
   const stale = mountMerge(container, other, initial);
@@ -608,6 +645,8 @@ async function run() {
     case "#ime-home":
     case "#ime-cancel":
     case "#ime-stop": return editIme(location.hash.slice(1));
+    case "#merge-ime-home": return editMerge(false, true);
+    case "#resume-ime": return resumeMerge(initial + "a");
     case "#resume": return resumeMerge();
     case "#merge-stall": return editMerge(true);
     case "#merge": return editMerge();

@@ -27498,6 +27498,16 @@ function E4({ onCopying: e, workspaceId: t, scope: n, format: r, name: i, displa
 		let t = r.bom + e.replaceAll("\n", r.separator);
 		u(t), t !== c && (g(!0), h4(d, i, t, n));
 	}
+	// In the isolated merge-stop test, the Activity never returns before
+	// process death. Hold the candidate if Android ends it after pause.
+	(0, s.useLayoutEffect)(() => {
+		if (location.hash !== "#merge-ime-home") return;
+		function paused() {
+			if (x.current) x.current.paused = true;
+		}
+		window.addEventListener("gitnotes-android-pause", paused);
+		return () => window.removeEventListener("gitnotes-android-pause", paused);
+	}, []);
 	return (0, s.useEffect)(() => w2(d), [d]), (0, s.useEffect)(() => () => void g4(d), [d]), /* @__PURE__ */ (0, $.jsxs)($.Fragment, { children: [
 		/* @__PURE__ */ (0, $.jsx)("textarea", {
 			className: "merge-text",
@@ -27519,6 +27529,7 @@ function E4({ onCopying: e, workspaceId: t, scope: n, format: r, name: i, displa
 			},
 			onCompositionEnd: (e) => {
 				let t = x.current;
+				if (t?.paused) return C(e.currentTarget.value);
 				x.current = null, C(null);
 				let n = e.currentTarget;
 				e.data === "" && t && t.start < t.end && (n.value === t.value || n.value === t.value.slice(0, t.start) + t.value.slice(t.end)) && (n.value = t.value, n.setSelectionRange(t.start, t.end, t.direction)), E(n.value);
