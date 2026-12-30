@@ -108,7 +108,8 @@ def verify_events(events, scenario="background"):
             expected.append("selected")
         expected.extend(["saved-1", "held-phonetic", "held-candidate"])
         if scenario == "ime-focus":
-            expected.extend(["window-blurred", "window-refocused"])
+            dom = "dom-blurred" if "dom-blurred" in events else "dom-retained"
+            expected.extend(["window-blurred", dom, "window-refocused"])
             expected.append("already-ended" if "already-ended" in events else "finish-composition")
         if scenario != "ime-stop":
             expected.append(IME_FINISH[scenario])

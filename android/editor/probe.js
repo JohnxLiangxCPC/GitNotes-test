@@ -147,15 +147,20 @@ async function editIme(mode) {
   }
   if (mode === "ime-stop") return; // The controller kills this process with the candidate active.
   if (mode === "ime-focus") {
-    await until(() => focusEvents.length && !document.hasFocus());
+    await until(() => window.nativeBlur);
     // Keep the native dialog open through a complete draft debounce.
     await new Promise((resolve) => setTimeout(resolve, 950));
-    if (document.hasFocus() || focusEvents.join() !== "blur" || source() !== prefix + "你" ||
-        (!ends && (saves !== 1 || (await readOnlyDraft()).text !== base.text))) throw Error();
-    report("window-blurred");
-    await until(() => document.hasFocus() && view.hasFocus && focusEvents.length === 2);
-    if (focusEvents.join() !== "blur,focus" || source() !== prefix + "你") throw Error();
-    report("window-refocused");
+    const blurred = !document.hasFocus();
+    if (focusEvents.join() !== (blurred ? "blur" : "") || source() !== prefix + "你")
+      return report("failed-dialog-state");
+    const held = await readOnlyDraft();
+    if (!ends && (!view.compositionStarted || saves !== 1 || held.text !== base.text ||
+        held.draft.id !== base.draft.id || held.draft.revision !== base.draft.revision))
+      return report("failed-dialog-write");
+    report(blurred ? "dom-blurred" : "dom-retained");
+    await until(() => window.nativeFocus && document.hasFocus() && view.hasFocus);
+    if (focusEvents.join() !== (blurred ? "blur,focus" : "") || source() !== prefix + "你")
+      return report("failed-resume-state");
     // Android may finish composition on its own when focus changes.
     report(ends ? "already-ended" : "finish-composition");
   }

@@ -23,6 +23,7 @@ public final class EditorActivity extends Activity {
     // supplied to Android. No keyboard installation or system IME changes.
     private InputConnection connection;
     private AlertDialog dialog;
+    private WebView interruptedView;
 
     private void compose(WebView view, String mark, String mode) {
         String text;
@@ -32,12 +33,15 @@ public final class EditorActivity extends Activity {
             case "fixture:held-candidate":
                 if ("ime-stop".equals(mode)) return;
                 if ("ime-focus".equals(mode)) {
-                    dialog = new AlertDialog.Builder(this).setMessage("Pause input").show();
+                    interruptedView = view;
+                    dialog = new AlertDialog.Builder(this).setMessage("Pause input").create();
+                    dialog.show();
                     return;
                 }
                 text = "ime-cancel".equals(mode) ? "" : "妳📝";
                 break;
-            case "fixture:window-blurred":
+            case "fixture:dom-blurred":
+            case "fixture:dom-retained":
                 if (dialog == null || !dialog.getWindow().getDecorView().hasWindowFocus()
                         || view.hasWindowFocus()) {
                     Log.i("EditorFixture", "failed-dialog-focus");
@@ -73,6 +77,17 @@ public final class EditorActivity extends Activity {
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         Log.i("EditorProgress", focused ? "focused" : "blurred");
+        // Window focus belongs to Android. The WebView can retain DOM focus
+        // when a native dialog takes the input window.
+        if (interruptedView == null) return;
+        if (!focused && dialog != null) {
+            Log.i("EditorFixture", "window-blurred");
+            interruptedView.evaluateJavascript("window.nativeBlur = true", null);
+        } else if (focused && dialog == null) {
+            Log.i("EditorFixture", "window-refocused");
+            interruptedView.evaluateJavascript("window.nativeFocus = true", null);
+            interruptedView = null;
+        }
     }
 
     @Override
