@@ -51,8 +51,45 @@ requestAnimationFrame(function verify() {
         count++;
       }
     }
-    console.log('PASS color-mix=' + mixed + ' themes=2 selections=' + count + ' focus=ok wrap=ok');
+    check(count === 4, 'selection count');
+    verifyInput(count);
   } catch (e) {
     console.log('FAIL ' + e.message);
   }
 });
+
+function verifyInput(count) {
+  function select(on, off) {
+    off.removeAttribute('aria-current');
+    on.setAttribute('aria-current', 'page');
+    check(getComputedStyle(on).boxShadow.includes('inset') &&
+          getComputedStyle(off).boxShadow === 'none', 'selection marker');
+  }
+  select(a, b);
+  a.focus();
+  let keyboard = false, touch = false;
+  a.addEventListener('pointerdown', e => { touch = e.isTrusted && e.pointerType === 'touch'; });
+  document.addEventListener('click', e => {
+    try {
+      check(e.isTrusted, 'untrusted click');
+      if (!keyboard) {
+        check(e.target === b && document.activeElement === b && e.detail === 0, 'keyboard activation');
+        check(a.hasAttribute('aria-current') && !b.hasAttribute('aria-current') &&
+              getComputedStyle(b).outlineStyle === 'solid', 'tab changed selection');
+        select(b, a);
+        keyboard = true;
+        const rect = a.getBoundingClientRect();
+        const x = Math.round((rect.left + rect.width / 2) * devicePixelRatio);
+        const y = Math.round((rect.top + rect.height / 2) * devicePixelRatio);
+        console.log('TAP ' + x + ' ' + y);
+      } else {
+        check(touch && e.target === a && b.hasAttribute('aria-current'), 'touch activation');
+        select(a, b);
+        console.log('PASS color-mix=' + mixed + ' themes=2 selections=' + count + ' focus=ok wrap=ok keys=ok touch=ok');
+      }
+    } catch (e) {
+      console.log('FAIL ' + e.message);
+    }
+  });
+  console.log('TAB');
+}

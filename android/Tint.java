@@ -16,8 +16,16 @@ public class Tint extends Activity {
         page.getSettings().setJavaScriptEnabled(true);
         page.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage msg) {
-                Log.i("TintCheck", "WebView " + WebView.getCurrentWebViewPackage().versionName +
-                      " " + msg.message());
+                String line = msg.message();
+                if (line.matches("TAP [0-9]+ [0-9]+")) {
+                    // Translate WebView pixels past the system and activity bars.
+                    int[] origin = new int[2];
+                    page.getLocationOnScreen(origin);
+                    String[] parts = line.split(" ");
+                    line = "TAP " + (origin[0] + Integer.parseInt(parts[1])) +
+                           " " + (origin[1] + Integer.parseInt(parts[2]));
+                }
+                Log.i("TintCheck", "WebView " + WebView.getCurrentWebViewPackage().versionName + " " + line);
                 return true;
             }
         });

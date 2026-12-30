@@ -25,12 +25,21 @@ keytool -genkeypair -keystore ephemeral.p12 -storepass android -keypass android 
 device=(adb -s emulator-5580)
 "${device[@]}" install tint.apk
 "${device[@]}" shell am start -W -n example.tint/.Tint
+stage=keys
 for i in {1..40}; do
   lines=$("${device[@]}" logcat -d -s TintCheck:I)
   if grep -Eq ' PASS | FAIL ' <<< "$lines"; then
     printf '%s\n' "$lines"
-    grep -Eq ' PASS color-mix=(true|false) themes=2 selections=4' <<< "$lines"
+    ! grep -q ' FAIL ' <<< "$lines" || exit 1
+    [[ $stage == done ]]
+    grep -Eq ' PASS color-mix=(true|false) themes=2 selections=4 focus=ok wrap=ok keys=ok touch=ok' <<< "$lines"
     exit 0
+  elif [[ $stage == keys ]] && grep -q ' TAB$' <<< "$lines"; then
+    "${device[@]}" shell input keyevent KEYCODE_TAB KEYCODE_ENTER
+    stage=touch
+  elif [[ $stage == touch && $lines =~ ' TAP '([0-9]+)' '([0-9]+) ]]; then
+    "${device[@]}" shell input tap "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    stage=done
   fi
   sleep 1
 done
