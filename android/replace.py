@@ -31,6 +31,8 @@ assert shell("getprop", "ro.kernel.qemu") == "1"
 assert shell("getprop", "ro.build.version.sdk") == sys.argv[2]
 packages = shell("pm", "list", "packages", "-u").splitlines()
 assert "package:android" in packages and all("package:" + p not in packages for p in (primary, secondary))
+system = shell("pm", "list", "packages", "-s", "documentsui").splitlines()
+documents, = [p for p in ("com.android.documentsui", "com.google.android.documentsui") if "package:" + p in system]
 print("Page size", shell("getconf", "PAGE_SIZE"), flush=True)
 
 def receipt(pid, expected):
@@ -57,7 +59,7 @@ def note(package):
 
 def select(package, filename, expected):
     save = expected == "saved"
-    args = ["-n", package + activity, "--es", "picker", filename if save else "open"]
+    args = ["-n", package + activity, "--es", "picker", filename if save else "open", "--es", "documents", documents]
     assert "Status: ok" in shell("am", "start", "-W", *args)
     pid = shell("pidof", package)
     assert pid.isdecimal() and pid not in pids
@@ -81,10 +83,13 @@ def select(package, filename, expected):
             continue
         tree = ET.fromstring(xml[xml.index(b"<hierarchy"):xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
         packages.update(n.get("package") for n in tree.iter("node"))
-        nodes = [n for n in tree.iter("node") if n.get("package") in
-                 ("com.android.documentsui", "com.google.android.documentsui") and n.get("enabled") == "true"]
+        nodes = [n for n in tree.iter("node") if n.get("package") == documents and n.get("enabled") == "true"]
         labels = [n.get("text") or n.get("content-desc") for n in nodes]
         if not nodes:
+            focus = [line.strip() for line in shell("dumpsys", "window", "windows").splitlines()
+                     if "mCurrentFocus=" in line]
+            if focus:
+                labels = focus + [n.get("resource-id") for n in tree.iter("node") if n.get("resource-id")][:12]
             continue
         if expected == "cancelled":
             shell("input", "keyevent", "BACK")

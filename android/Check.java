@@ -81,7 +81,11 @@ public final class Check extends Activity {
             picker = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
                     .putExtra(Intent.EXTRA_TITLE, action);
         }
-        startActivityForResult(picker.addCategory(Intent.CATEGORY_OPENABLE), "open".equals(action) ? 1 : 2);
+        String documents = getIntent().getStringExtra("documents");
+        if (!"com.android.documentsui".equals(documents) && !"com.google.android.documentsui".equals(documents))
+            throw new IllegalArgumentException("Expected system picker");
+        picker.setPackage(documents).addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(picker, "open".equals(action) ? 1 : 2);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
