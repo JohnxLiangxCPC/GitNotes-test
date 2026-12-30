@@ -2,21 +2,23 @@
   const name = 'upgrade-fixture';
   const version = 1;
   const empty = window.checkOrigin;
+  // Only the error name crosses the WebView boundary. Keep it independent of draft data.
+  const failure = name => Object.assign(new Error(), { name });
   if (location.origin !== (empty ? 'https' : 'http') + '://tauri.localhost')
-    throw Error('unexpected origin');
+    throw failure('UnexpectedOrigin');
   const listed = (await indexedDB.databases()).filter(x => x.name === name);
   if (empty || window.seed) {
-    if (listed.length) throw Error('unexpected prior data');
+    if (listed.length) throw failure(empty ? 'OriginLeak' : 'AlreadySeeded');
     if (empty) {
       console.log('isolated');
       return;
     }
   } else if (listed.length !== 1 || listed[0].version !== version) {
-    throw Error('expected database missing');
+    throw failure(listed.length ? 'UnexpectedDatabaseVersion' : 'MissingDatabase');
   }
   const db = await new Promise((resolve, reject) => {
     const open = indexedDB.open(name, version);
-    open.onerror = () => reject(Error('open'));
+    open.onerror = () => reject(failure('OpenFailed'));
     open.onupgradeneeded = () => {
       if (!window.seed) return open.transaction.abort();
       open.result.createObjectStore('catalog');
@@ -27,7 +29,7 @@
   function finish(tx) {
     return new Promise((ok, fail) => {
       tx.oncomplete = ok;
-      tx.onabort = () => fail(Error('aborted'));
+      tx.onabort = () => fail(failure(tx.mode === 'readwrite' ? 'WriteAborted' : 'ReadAborted'));
     });
   }
   const encoder = new TextEncoder();
@@ -47,9 +49,10 @@
   const totals = stores.map(s => read.objectStore(s).count());
   await done;
   db.close();
+  if (!metadata.result || typeof body.result !== 'string') throw failure('MissingRecord');
   const bytes = encoder.encode(body.result);
   if (metadata.result.revision !== 17 || metadata.result.size !== bytes.length ||
-      totals.some(t => t.result !== 1)) throw Error('incomplete pair');
+      totals.some(t => t.result !== 1)) throw failure('IncompletePair');
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   console.log('restored ' + bytes.length + ' ' +
     Array.from(hash, b => b.toString(16).padStart(2, '0')).join(''));
