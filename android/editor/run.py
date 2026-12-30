@@ -86,7 +86,7 @@ def await_focus(adb, pid):
     raise RuntimeError("Editor activity lacks window focus")
 
 
-def wait_for(adb, pid, expected):
+def wait_for(adb, pid, expected, *, alternative=None):
     deadline = time.monotonic() + 45
     while True:
         marks = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorFixture:I", "*:S")
@@ -94,7 +94,7 @@ def wait_for(adb, pid, expected):
         if any(item.startswith("failed-") for item in events):
             stages = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
             raise RuntimeError(f"Activity reported failure: {events}, page stages {stages}")
-        if expected in events:
+        if expected in events or alternative in events:
             return events
         if time.monotonic() >= deadline or any(s.startswith("recovered-") for s in events):
             stages = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
@@ -112,7 +112,12 @@ def verify_events(events, scenario="background"):
         if scenario == "ime-home":
             expected.append("hidden")
         if scenario == "ime-resume-cancel":
-            expected.extend(["hidden", "held-hidden", "resumed-candidate"])
+            expected.extend(["hidden", "held-hidden"])
+            if "undo-replacement" in events:
+                expected.extend(["undo-replacement", "restored-original"])
+                require(events == expected, f"{scenario} checkpoint order {events}")
+                return
+            expected.append("resumed-candidate")
         if scenario == "ime-focus":
             dom = "dom-blurred" if "dom-blurred" in events else "dom-retained"
             expected.extend(["window-blurred", dom, "window-refocused"])
@@ -189,7 +194,13 @@ def exercise(adb, apk, scenario="background"):
                 require("Status: ok" in status.splitlines(), "resume activity")
                 await_focus(adb, pid)
         if scenario in IME_FINISH:
-            events = wait_for(adb, pid, IME_FINISH[scenario])
+            events = wait_for(adb, pid, IME_FINISH[scenario],
+                              alternative="undo-replacement" if scenario == "ime-resume-cancel" else None)
+            if scenario == "ime-resume-cancel" and events[-1:] == ["undo-replacement"]:
+                verify_events(events[:-1], "ime-home")
+                await_focus(adb, pid)
+                adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_Z")
+                events = wait_for(adb, pid, "restored-original")
             require(adb("shell", "pidof", PACKAGE) == pid, "original process before stop")
         elif scenario == "clipboard":
             for key, stage in [("X", "cut"), ("Z", "undone"), ("Y", "redone"), ("V", "pasted")]:

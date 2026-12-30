@@ -115,6 +115,8 @@ async function editIme(mode) {
     }
     document.addEventListener("visibilitychange", () =>
       console.log(document.hidden ? "input:hidden" : "input:visible"));
+    window.addEventListener("gitnotes-android-pause", () => console.log("input:pause"));
+    window.addEventListener("gitnotes-android-resume", () => console.log("input:resume"));
     window.addEventListener("blur", () => console.log("input:blur"));
     window.addEventListener("focus", () => console.log("input:focus"));
   }
@@ -174,12 +176,10 @@ async function editIme(mode) {
       return report("failed-hidden-interval");
     // Capture the durable state before asking for any more writes.
     const suspended = await readOnlyDraft();
-    if (ends || !view.compositionStarted) {
-      if (suspended.text === base.text && suspended.draft.revision === base.draft.revision)
-        return report("failed-ended-original-retained");
-      if (suspended.text === prefix + "你") return report("failed-ended-candidate-saved");
-      return report("failed-ended-other-revision");
-    }
+    if (suspended.text !== base.text || suspended.draft.id !== base.draft.id ||
+        suspended.draft.revision !== base.draft.revision)
+      return report(suspended.text === prefix + "你" ?
+        "failed-ended-candidate-saved" : "failed-suspended-revision");
     tracker.periodicSnapshot();
     if (await tracker.flush()) return report("failed-hidden-flush");
     const held = await readOnlyDraft();
@@ -189,6 +189,19 @@ async function editIme(mode) {
     report("held-hidden");
     if (mode === "ime-home") return;
     await until(() => resumed && !document.hidden && document.hasFocus() && view.hasFocus);
+    if (ends) {
+      // Android can finish instead of keeping a cancellable input session.
+      // In this case explicitly undo the replacement after returning.
+      if (ends !== 1 || starts !== 1 || view.compositionStarted || source() !== prefix + "你")
+        return report("failed-ended-state");
+      report("undo-replacement");
+      await until(() => source() === base.text);
+      if (!await tracker.flush()) throw Error();
+      const original = await readOnlyDraft();
+      if (original.draft.id !== base.draft.id || original.text !== base.text) throw Error();
+      report("restored-original");
+      return;
+    }
     // Let the foreground debounce expire before cancelling the same candidate.
     await new Promise((resolve) => setTimeout(resolve, 950));
     if (document.hidden || !document.hasFocus() || !view.hasFocus || ends || starts !== 1 ||

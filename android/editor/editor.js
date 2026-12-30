@@ -17826,6 +17826,18 @@ function N2(e) {
 	return t;
 }
 function P2(e, n, r, i) {
+	// Isolated fixture: a native pause can precede a silent IME finish.
+	let pausedDuringInput = false;
+	function pauseInput() {
+		if (e.compositionStarted) pausedDuringInput = true;
+	}
+	function resumeInput() {
+		if (!pausedDuringInput) return;
+		pausedDuringInput = false;
+		if (!e.compositionStarted) ee();
+	}
+	window.addEventListener("gitnotes-android-pause", pauseInput);
+	window.addEventListener("gitnotes-android-resume", resumeInput);
 	let a = n.name, o = Ny(), s = w2(o), c, l = Promise.resolve(), u = 0, d, f = n.recoverySource !== void 0, p = !0, m = 0;
 	function h(t = e.state.doc) {
 		return n.bom + t.sliceString(0, void 0, n.separator);
@@ -17849,7 +17861,7 @@ function P2(e, n, r, i) {
 		}, () => {}), s;
 	}
 	function _() {
-		e.compositionStarted || m === u || g().catch(() => {
+		pausedDuringInput || e.compositionStarted || m === u || g().catch(() => {
 			p && i(!0);
 		});
 	}
@@ -17878,7 +17890,7 @@ function P2(e, n, r, i) {
 	let C = Promise.resolve(!0);
 	function w(t) {
 		if (!f) return C;
-		if (e.compositionStarted) return Promise.resolve(!1);
+		if (pausedDuringInput || e.compositionStarted) return Promise.resolve(!1);
 		window.clearTimeout(d);
 		let n = m;
 		f = !1;
@@ -17935,6 +17947,8 @@ function P2(e, n, r, i) {
 		flush: w,
 		periodicSnapshot: _,
 		dispose() {
+			window.removeEventListener("gitnotes-android-pause", pauseInput);
+			window.removeEventListener("gitnotes-android-resume", resumeInput);
 			re(), p = !1, s(), window.clearInterval(v), window.clearTimeout(d), E.removeEventListener("compositionstart", te, !0), E.removeEventListener("compositionend", ne), document.removeEventListener("visibilitychange", ae), window.removeEventListener("pagehide", re);
 		}
 	};

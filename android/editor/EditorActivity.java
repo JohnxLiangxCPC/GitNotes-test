@@ -82,6 +82,8 @@ public final class EditorActivity extends Activity {
     // Forward the lifecycle to the WebView as the Android app host does.
     @Override
     protected void onPause() {
+        editorWebView.evaluateJavascript(
+                "window.dispatchEvent(new Event('gitnotes-android-pause'))", null);
         super.onPause();
         Log.i("EditorProgress", "paused");
         editorWebView.onPause();
@@ -92,6 +94,8 @@ public final class EditorActivity extends Activity {
         super.onResume();
         Log.i("EditorProgress", "resumed");
         editorWebView.onResume();
+        editorWebView.evaluateJavascript(
+                "window.dispatchEvent(new Event('gitnotes-android-resume'))", null);
     }
 
     @Override
