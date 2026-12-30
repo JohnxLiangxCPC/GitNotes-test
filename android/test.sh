@@ -65,3 +65,4 @@ for key in window_animation_scale transition_animation_scale animator_duration_s
 done
 export EDITOR_CI_FOCUS=1
 python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario ime-focus
+python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario ime-home

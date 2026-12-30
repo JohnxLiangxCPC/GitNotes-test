@@ -124,7 +124,7 @@ async function editIme(mode) {
   await until(() => saves === 1);
   const base = await readOnlyDraft();
   if (base.text !== initial + "a" || source() !== base.text) return report("failed-first-edit");
-  const replace = mode === "ime-stop" || mode === "ime-cancel";
+  const replace = mode === "ime-stop" || mode === "ime-cancel" || mode === "ime-home";
   if (replace) {
     view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
     // Wait until the selection has reached the editable DOM before the
@@ -152,6 +152,24 @@ async function editIme(mode) {
     report("held-" + stage);
   }
   if (mode === "ime-stop") return; // The controller kills this process with the candidate active.
+  if (mode === "ime-home") {
+    await until(() => document.hidden);
+    let resumed = false;
+    document.addEventListener("visibilitychange", () => { resumed = true; }, { once: true });
+    report("hidden");
+    const start = performance.now();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (resumed || !document.hidden || performance.now() - start < 1400)
+      return report("failed-hidden-interval");
+    tracker.periodicSnapshot();
+    if (await tracker.flush()) return report("failed-hidden-flush");
+    const held = await readOnlyDraft();
+    if (resumed || !document.hidden || saves !== 1 || held.text !== base.text ||
+        held.draft.id !== base.draft.id || held.draft.revision !== base.draft.revision)
+      return report("failed-hidden-revision");
+    report("held-hidden");
+    return;
+  }
   if (mode === "ime-focus") {
     await until(() => window.nativeBlur);
     // Keep the native dialog open through a complete draft debounce.
@@ -544,6 +562,7 @@ async function run() {
     case "#clipboard": return editClipboard();
     case "#ime":
     case "#ime-focus":
+    case "#ime-home":
     case "#ime-cancel":
     case "#ime-stop": return editIme(location.hash.slice(1));
     case "#resume": return resumeMerge();
