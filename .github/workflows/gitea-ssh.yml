@@ -1,7 +1,7 @@
-name: Native Gitea SSH
+name: Desktop Gitea transport switch
 on:
   push:
-    branches: [desktop-gitea-ssh]
+    branches: [desktop-gitea-switch]
 
 permissions:
   contents: read
@@ -16,6 +16,7 @@ jobs:
         os: [windows-2022, macos-15-intel]
     env:
       PYTHONUTF8: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,4 +30,4 @@ jobs:
       - run: rustc -vV
       - run: cargo tree --manifest-path forge/Cargo.toml -e features -i libssh2-sys
       - run: cargo build --manifest-path forge/Cargo.toml
-      - run: python forge/run.py --ssh
+      - run: python forge/run.py --switch

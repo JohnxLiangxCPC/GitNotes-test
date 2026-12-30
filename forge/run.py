@@ -21,14 +21,15 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization as ser
 from cryptography.hazmat.primitives.asymmetric import rsa, ed25519
 
-SWITCH = sys.argv[1:] == ["--android-switch"]
+ANDROID = sys.argv[1:] == ["--android-switch"]
+SWITCH = ANDROID or sys.argv[1:] == ["--switch"]
 SSH = SWITCH or sys.argv[1:] == ["--ssh"]
 SEED_ONLY = sys.argv[1:] == ["--seed-only"]
 WINDOWS = sys.platform == "win32"
 BIN = Path(__file__).resolve().parent / "target/debug" / ("fixture-https.exe" if WINDOWS else "fixture-https")
 if os.environ.get("FIXTURE_SIMULATOR"):
     BIN = Path(os.environ["FIXTURE_BINARY"]).resolve(strict=True)
-if SWITCH:
+if ANDROID:
     BIN = BIN.parent.parent / "x86_64-linux-android/debug/fixture-https"
 RELEASE = {
     "linux": ("linux-amd64", "bb09d565d7e22ed07a9525d22e6f7c468ec00b58484a9691d61ff70940452676"),
@@ -165,12 +166,17 @@ def exercise(base, context, password, ssh_port):
         if SSH:
             assert all(item["id"] != key_id for item in api("user/keys"))
 
-    if SWITCH:
+    if ANDROID:
         from android_client import AndroidClient
         client = AndroidClient(BIN, [int(base.rsplit(":", 1)[1]), ssh_port])
 
+    credentials = set()
+    history = []
+
     def native(stage, secret, use_ssh=SSH):
-        where = Path("wrong" if stage == "wrong-pin" else "native")
+        where = Path("native")
+        if stage == "wrong-pin":
+            where = Path("wrong-ssh" if use_ssh else "wrong-https")
         where.mkdir(exist_ok=True)
         pin = "root.der" if stage == "wrong-pin" else "server.der"
         print("Checking", stage, flush=True)
@@ -181,7 +187,7 @@ def exercise(base, context, password, ssh_port):
             endpoint = f"ssh://git@127.0.0.1:{ssh_port}/fixture/notes.git"
             command = [BIN, stage, endpoint, Path(host).absolute(),
                        Path(key).absolute()]
-        if SWITCH:
+        if ANDROID:
             return client.step(command, secret)
         if device := os.environ.get("FIXTURE_SIMULATOR"):
             assert sys.platform == "darwin"
@@ -192,8 +198,24 @@ def exercise(base, context, password, ssh_port):
                                 where.resolve(), token_file.name], check=True, timeout=90)
         else:
             subprocess.run(command, input=secret.encode(), cwd=where, check=True, timeout=45)
-        assert all(secret.encode() not in file.read_bytes()
-                   for file in (where / ".git").rglob("*") if file.is_file())
+        credentials.add(secret.encode())
+        for item in (where / ".git").rglob("*"):
+            if item.is_file():
+                data = item.read_bytes()
+                assert not any(value in data for value in credentials)
+        if SWITCH and stage != "wrong-pin":
+            def inspect(*args):
+                return subprocess.check_output(["git", *args], cwd=where, timeout=30).strip()
+
+            inspect("fsck", "--full", "--no-progress")
+            assert inspect("remote", "get-url", "origin") == str(command[2]).encode()
+            commits = inspect("rev-list", "--reverse", "HEAD").splitlines()
+            if stage == "switch-ssh":
+                assert len(commits) == 3 and commits[:-1] == history
+                history.append(commits[-1])
+            assert commits == history
+            print("Verified checkout", stage, len(commits), commits[-1].decode(), flush=True)
+            return commits[-1]
 
     def note(stage):
         return f"\ufeff# Git Notes\r\n\r\n{stage} 🌱  \r\n".encode()
@@ -211,7 +233,8 @@ def exercise(base, context, password, ssh_port):
         git("add", ".")
         git("commit", "-m", "peer")
         git("push", "origin", "main")
-        print("Peer", stage, git("rev-parse", "HEAD").decode(), hashlib.sha256(file.read_bytes()).hexdigest(), flush=True)
+        history.append(git("rev-parse", "HEAD"))
+        print("Peer", stage, history[-1].decode(), hashlib.sha256(file.read_bytes()).hexdigest(), flush=True)
         if SEED_ONLY:
             print("PASS peer seed", flush=True)
             return
@@ -248,6 +271,9 @@ def exercise(base, context, password, ssh_port):
     git("pull", "--ff-only", "origin", "main")
     assert file.read_bytes() == note("本機")
     assert git("rev-list", "--count", "HEAD") == b"3"
+    if SWITCH and not ANDROID:
+        assert git("rev-list", "--reverse", "HEAD").splitlines() == history
+        print("PASS same ordered history on peer and native checkout", flush=True)
     print("Peer final", git("rev-parse", "HEAD").decode(), hashlib.sha256(file.read_bytes()).hexdigest(), flush=True)
     revoke("replacement", second_id)
     api("users/fixture/tokens/peer", method="DELETE")
