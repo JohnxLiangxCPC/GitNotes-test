@@ -13,6 +13,19 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 
 public final class Check extends Activity {
+    // Both apps use the same Java class name. Authorities must remain private
+    // and unique across installations or Android rejects the second APK.
+    public static final class Local extends android.content.ContentProvider {
+        @Override public boolean onCreate() { return true; }
+        @Override public String getType(android.net.Uri uri) { return null; }
+        @Override public android.database.Cursor query(android.net.Uri uri, String[] columns,
+                String where, String[] args, String order) { return null; }
+        @Override public android.net.Uri insert(android.net.Uri uri, android.content.ContentValues v) { return null; }
+        @Override public int delete(android.net.Uri uri, String where, String[] args) { return 0; }
+        @Override public int update(android.net.Uri uri, android.content.ContentValues v,
+                String where, String[] args) { return 0; }
+    }
+
     private void inspect(String nonce) throws Exception {
         final boolean control = getIntent().getBooleanExtra("control", false);
         if (nonce != null && (control || !nonce.matches("[0-9a-f]{32}"))) throw new IllegalArgumentException();
@@ -46,6 +59,11 @@ public final class Check extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         try {
+            android.content.pm.ProviderInfo provider =
+                    getPackageManager().resolveContentProvider(getPackageName() + ".files", 0);
+            if (provider == null || provider.exported || !getPackageName().equals(provider.packageName)
+                    || provider.applicationInfo.uid != android.os.Process.myUid())
+                throw new IllegalStateException("Unexpected provider owner");
             Path file = getFilesDir().toPath().resolve("離線 筆記.md");
             String nonce = getIntent().getStringExtra("seed");
             if (nonce != null && state == null) {

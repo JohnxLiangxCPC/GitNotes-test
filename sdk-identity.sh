@@ -17,9 +17,17 @@ jar="$ANDROID_HOME/platforms/android-35/android.jar"
 javac -encoding UTF-8 --release 8 -classpath "$jar" -d . Check.java
 "$tools/d8" --lib "$jar" --min-api 26 dev/example/probe/Check*.class
 build() {
-  local name="$1" code="$2" alias="$3" debug="$4"
-  printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.example.probe" android:versionCode="%s"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:allowBackup="false" android:label="%s" android:debuggable="%s"><activity android:name=".Check" android:exported="true"/></application></manifest>' \
-    "$code" "$name" "$debug" > AndroidManifest.xml
+  local name="$1" code="$2" alias="$3" debug="$4" id="dev.example.probe${5:-}"
+  cat > AndroidManifest.xml <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$id" android:versionCode="$code">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+  <permission android:name="$id.PRIVATE" android:protectionLevel="signature"/>
+  <application android:allowBackup="false" android:label="$name" android:debuggable="$debug">
+    <activity android:name="dev.example.probe.Check" android:exported="true"/>
+    <provider android:name="dev.example.probe.Check\$Local" android:authorities="$id.files" android:exported="false"/>
+  </application>
+</manifest>
+XML
   "$tools/aapt2" link -A assets --manifest AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-35/android.jar" -o "unsigned-$name.apk"
   zip -q "unsigned-$name.apk" classes.dex
   "$tools/zipalign" -P 16 -f 4 "unsigned-$name.apk" "aligned-$name.apk"
@@ -31,6 +39,9 @@ build newer 1001 first false
 build older 999 first false
 build unrelated 1001 second false
 build debug 1001 first true
+build parallel 1000 second false .parallel
+build parallel-update 1001 second false .parallel
+build parallel-wrong 1001 first false .parallel
 python3 - <<'PY'
 from android_upgrade import identity, require_compatible
 import subprocess
@@ -38,6 +49,12 @@ from pathlib import Path
 def read(name):
     return identity(Path(name + ".apk"), "dev.example.probe", personal=True)
 base = read("baseline")
+other = "dev.example.probe.parallel"
+parallel = identity(Path("parallel.apk"), other, personal=True)
+assert parallel[0] == base[0] and parallel[1] != base[1]
+require_compatible(parallel, identity(Path("parallel-update.apk"), other, personal=True))
+assert identity(Path("parallel-wrong.apk"), other, personal=True)[1] == base[1]
+print("PASS two package IDs, distinct signers and matching parallel upgrade")
 for name in ("equal","newer","older","unrelated","debug","unsigned-newer"):
     try:
         info = read(name)
