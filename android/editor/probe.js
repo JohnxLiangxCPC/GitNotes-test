@@ -2,6 +2,33 @@ import {
   checksumMismatch, createEditor, listDrafts, mountMerge, parseText, readDraft, removeDraft, trackDraft,
 } from "./editor.js";
 
+// Android can pause a still-focused WebView before visibilitychange, even
+// while the workspace is unloaded. Keep the native state for the page lifetime.
+let paused = false;
+const activity = new EventTarget();
+
+function setPaused(value) {
+  if (paused === value) return;
+  paused = value;
+  activity.dispatchEvent(new Event("change"));
+}
+
+window.addEventListener("gitnotes-android-pause", () => setPaused(true));
+window.addEventListener("gitnotes-android-resume", () => setPaused(false));
+
+function appHidden() {
+  return paused || document.hidden;
+}
+
+function watchAppVisibility(check) {
+  document.addEventListener("visibilitychange", check);
+  activity.addEventListener("change", check);
+  return () => {
+    document.removeEventListener("visibilitychange", check);
+    activity.removeEventListener("change", check);
+  };
+}
+
 const report = (message) => console.log("fixture:" + message);
 const container = document.querySelector("main");
 const name = "fixture.md";
@@ -108,15 +135,31 @@ async function editIme(mode) {
     else saves++;
   }, () => report("failed-snapshot"));
   const input = view.contentDOM.editContext || view.contentDOM;
+  let nativePaused = false;
+  const visibility = [];
+  let stopWatching;
   if (mode === "ime-home" || mode === "ime-resume-cancel") {
+    if (appHidden()) return report("failed-initial-visibility");
+    stopWatching = watchAppVisibility(() => {
+      const hidden = appHidden();
+      if (visibility.at(-1) !== hidden) visibility.push(hidden);
+    });
     // Log the event order only. Never log text from the input connection.
     for (const event of ["compositionstart", "compositionend", "input"]) {
       input.addEventListener(event, () => console.log("input:" + event));
     }
     document.addEventListener("visibilitychange", () =>
       console.log(document.hidden ? "input:hidden" : "input:visible"));
-    window.addEventListener("gitnotes-android-pause", () => console.log("input:pause"));
-    window.addEventListener("gitnotes-android-resume", () => console.log("input:resume"));
+    window.addEventListener("gitnotes-android-pause", () => {
+      nativePaused = true;
+      if (!appHidden() || visibility.at(-1) !== true) report("failed-pause-gate");
+      console.log("input:pause");
+    });
+    window.addEventListener("gitnotes-android-resume", () => {
+      nativePaused = false;
+      if (appHidden() !== document.hidden) report("failed-resume-gate");
+      console.log("input:resume");
+    });
     window.addEventListener("blur", () => console.log("input:blur"));
     window.addEventListener("focus", () => console.log("input:focus"));
   }
@@ -186,9 +229,13 @@ async function editIme(mode) {
     if (resumed || !document.hidden || saves !== 1 || held.text !== base.text ||
         held.draft.id !== base.draft.id || held.draft.revision !== base.draft.revision)
       return report("failed-hidden-revision");
+    if (!nativePaused || !appHidden() || visibility.join() !== "true")
+      return report("failed-background-gate");
     report("held-hidden");
     if (mode === "ime-home") return;
-    await until(() => resumed && !document.hidden && document.hasFocus() && view.hasFocus);
+    await until(() => resumed && !nativePaused && !document.hidden && document.hasFocus() && view.hasFocus);
+    stopWatching();
+    if (appHidden() || visibility.join() !== "true,false") return report("failed-foreground-gate");
     if (ends) {
       // Android can finish instead of keeping a cancellable input session.
       // In this case explicitly undo the replacement after returning.
