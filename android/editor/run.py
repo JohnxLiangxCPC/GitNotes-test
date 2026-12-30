@@ -91,7 +91,8 @@ def wait_for(adb, pid, expected):
         marks = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorFixture:I", "*:S")
         events = [s for s in marks.splitlines() if re.fullmatch("[a-z0-9-]{1,128}", s)]
         if any(item.startswith("failed-") for item in events):
-            raise RuntimeError(f"Activity reported failure: {events}")
+            stages = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
+            raise RuntimeError(f"Activity reported failure: {events}, page stages {stages}")
         if expected in events:
             return events
         if time.monotonic() >= deadline or any(s.startswith("recovered-") for s in events):

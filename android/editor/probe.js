@@ -112,12 +112,18 @@ async function editIme(mode) {
   let ends = 0;
   input.addEventListener("compositionstart", () => starts++);
   input.addEventListener("compositionend", () => ends++);
-  view.dispatch({ selection: { anchor: view.state.doc.length } });
   await until(() => { view.focus(); return view.hasFocus; });
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await until(() => {
+    const sel = getSelection();
+    return document.hasFocus() && view.hasFocus && sel.isCollapsed && sel.focusNode &&
+      view.contentDOM.contains(sel.focusNode) &&
+      view.posAtDOM(sel.focusNode, sel.focusOffset) === view.state.doc.length;
+  });
   report("ready");
   await until(() => saves === 1);
   const base = await readOnlyDraft();
-  if (base.text !== initial + "a" || source() !== base.text) throw Error();
+  if (base.text !== initial + "a" || source() !== base.text) return report("failed-first-edit");
   const replace = mode === "ime-stop" || mode === "ime-cancel";
   if (replace) {
     view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
