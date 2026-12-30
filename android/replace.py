@@ -15,6 +15,8 @@ if not __debug__:
 directory = Path(sys.argv[1])
 primary = "dev.example.probe"
 secondary = primary + ".parallel"
+middle = primary + ".skip"
+fixtures = (primary, secondary, middle)
 activity = "/" + primary + ".Check"
 
 
@@ -34,7 +36,7 @@ assert shell("getprop", "ro.product.cpu.abi") == "x86_64"
 assert abi in shell("getprop", "ro.product.cpu.abilist").split(",")
 assert shell("getconf", "PAGE_SIZE") == page
 packages = shell("pm", "list", "packages", "-u").splitlines()
-assert "package:android" in packages and all("package:" + p not in packages for p in (primary, secondary))
+assert "package:android" in packages and all("package:" + p not in packages for p in fixtures)
 system = shell("pm", "list", "packages", "-s", "documentsui").splitlines()
 documents, = [p for p in ("com.android.documentsui", "com.google.android.documentsui") if "package:" + p in system]
 print("Page size", shell("getconf", "PAGE_SIZE"), flush=True)
@@ -50,8 +52,8 @@ def receipt(pid, expected):
         sleep(.4)
     raise RuntimeError("Missing WebView receipt")
 
-seeds = {p: secrets.token_hex(16) for p in (primary, secondary)}
-assert seeds[primary] != seeds[secondary]
+seeds = {p: secrets.token_hex(16) for p in fixtures}
+assert len(set(seeds.values())) == len(fixtures)
 installed, owners_by_package = {}, {}
 pids = set()
 copied = None
@@ -218,6 +220,7 @@ def observe(package, name, rejection=None, *, interrupt=False):
     identity = (uid, stamps[0], first, inode)
     if fresh:
         owners_by_package[package] = identity
+        assert len({owner[0] for owner in owners_by_package.values()}) == len(owners_by_package)
     assert owners_by_package[package] == identity
     print("PASS", package, name or "reopen", rejection or "retained", uid, pid, first, len(raw), match[3][:12],
           "active APK", sha256(installed[package]).hexdigest()[:12], flush=True)
@@ -234,6 +237,14 @@ def interrupt_and_reopen(package):
     print("PASS recovered committed draft after interrupted transaction", package, flush=True)
 
 
+def interrupt_and_upgrade(package, update, rollback):
+    # Do not launch the original release between renderer loss and replacement.
+    before = observe(package, None, interrupt=True)
+    assert observe(package, update) == before
+    assert observe(package, rollback, "INSTALL_FAILED_VERSION_DOWNGRADE") == before
+    print("PASS first recovery after interrupted write and upgrade", package, update, flush=True)
+
+
 for name, rejection in [("baseline", None), ("equal", None),
                         ("older", "INSTALL_FAILED_VERSION_DOWNGRADE"),
                         ("unrelated", "INSTALL_FAILED_UPDATE_INCOMPATIBLE"), ("newer", None),
@@ -241,6 +252,7 @@ for name, rejection in [("baseline", None), ("equal", None),
     if name == "newer":
         interrupt_and_reopen(primary)
     expected = observe(primary, name, rejection)
+interrupt_and_upgrade(primary, "current", "latest")
 package = primary
 uid = owners_by_package[primary][0]
 
@@ -260,11 +272,12 @@ print("PASS isolated HTTPS and restored original HTTP database")
 # Use the same WebView origin, database name, file name and Java namespace.
 # The new package must start empty and retain its own bytes independently.
 for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDATE_INCOMPATIBLE"),
-                     ("parallel-latest", None), ("parallel-update", "INSTALL_FAILED_VERSION_DOWNGRADE")]:
-    observe(secondary, name, reason)
-    assert owners_by_package[secondary][0] != uid
-    if name == "parallel-latest":
+                     ("parallel-current", None)]:
+    if name == "parallel-current":
+        interrupt_and_upgrade(secondary, name, "parallel-latest")
         interrupt_and_reopen(secondary)
+    else:
+        observe(secondary, name, reason)
     if name == "parallel":
         filename = "p" + secrets.token_hex(4) + ".zip"
         path = "/sdcard/Download/" + filename
@@ -283,4 +296,9 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
     assert adb("exec-out", "cat", path).stdout == archive
     print("PASS private ZIP after grant expiry, unchanged export after", name, flush=True)
     print("PASS isolated private files and WebView drafts after", name, flush=True)
-print("PASS sequential and skipped upgrades, rejected rollbacks and stable CE data directories", flush=True)
+# A separate installation starts at 1001 and shares the primary test signer.
+observe(middle, "skip")
+interrupt_and_upgrade(middle, "skip-current", "skip")
+for package in fixtures:
+    observe(package, None)
+print("PASS all three upgrade sources, rejected rollbacks and stable CE data directories", flush=True)
