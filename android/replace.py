@@ -57,7 +57,7 @@ seeds = {p: secrets.token_hex(16) for p in fixtures}
 assert len(set(seeds.values())) == len(fixtures)
 installed, owners_by_package = {}, {}
 pids = set()
-copied = None
+copies = {}
 
 
 def note(package):
@@ -145,7 +145,7 @@ def check_fallback(package, pid, expected):
 
 def select(package, filename, expected, internal=False, *, interrupt=False):
     save = expected in ("saved", "lock-failed")
-    assert not interrupt or (package == secondary and expected == "cancelled")
+    assert not interrupt or (package, expected) in ((secondary, "cancelled"), (middle, "copied"))
     operation = secrets.token_hex(8)
     args = ["-n", package + activity, "--es", "picker", filename if save else "open",
             "--es", "operation", operation, "--es", "documents", documents]
@@ -203,24 +203,24 @@ def select(package, filename, expected, internal=False, *, interrupt=False):
             continue
         nodes = [n for n in tree.iter("node") if n.get("package") == documents and n.get("enabled") == "true"]
         labels = [n.get("text") or n.get("content-desc") for n in nodes]
-        if not nodes or expected == "cancelled":
+        if not nodes or expected == "cancelled" or interrupt:
             focus = [line.strip() for line in shell("dumpsys", "window").splitlines()
                      if "mCurrentFocus=" in line]
             if not nodes or len(focus) != 1 or " " + documents + "/" not in focus[0]:
                 labels = focus + [n.get("resource-id") for n in tree.iter("node") if n.get("resource-id")][:12]
                 continue
+        if interrupt and not absent:
+            # Reclaim only the background fixture. Force-stop would destroy
+            # the task, including the outstanding picker result.
+            shell("am", "kill", "--user", "0", package)
+            for _ in range(20):
+                sleep(.25)
+                if caller_absent():
+                    absent = True
+                    break
+            assert absent, "Picker caller still alive"
+            continue
         if expected == "cancelled":
-            if interrupt and not absent:
-                # Reclaim only the background fixture. Force-stop would destroy
-                # the task, including the outstanding picker result.
-                shell("am", "kill", "--user", "0", secondary)
-                for _ in range(20):
-                    sleep(.25)
-                    if caller_absent():
-                        absent = True
-                        break
-                assert absent, "Picker caller still alive"
-                continue
             # Back may only dismiss a transient picker surface. Recheck the
             # hierarchy and focused window before each additional key event.
             shell("input", "keyevent", "BACK")
@@ -321,7 +321,7 @@ def observe(package, name, rejection=None, *, interrupt=False):
     assert native == [(abi, version, page)], native
     print("PASS native load", abi, version, page, name or "reopen", flush=True)
     imported = re.findall(r"^private " + pid + r" ([0-9a-f]{64})$", logs, re.M)
-    assert imported == ([copied] if package == secondary and copied else []), "Unexpected ZIP after restart"
+    assert imported == ([copies[package]] if package in copies else []), "Unexpected ZIP after restart"
     first = int(match[1])
     assert first > 0 and int(match[2]) == len(raw) and match[3] == sha256(raw).hexdigest()
     identity = (uid, stamps[0], first, inode)
@@ -408,7 +408,7 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
         select(secondary, filename, "cancelled", internal, interrupt=True)
         observe(secondary, None)
         select(secondary, filename, "copied", internal)
-        copied = sha256(archive).hexdigest()
+        copies[secondary] = sha256(archive).hexdigest()
     observe(primary, None)
     observe(secondary, None)
     assert adb("exec-out", "cat", path).stdout == archive
@@ -419,7 +419,13 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
     print("PASS isolated private files and WebView drafts after", name, flush=True)
 # A separate installation starts at 1001 and shares the primary test signer.
 observe(middle, "skip")
+# Confirm the same export in a second installation after the picker outlives
+# its caller. The private copy must survive grant expiry and replacement.
+select(middle, filename, "copied", internal, interrupt=True)
+copies[middle] = sha256(archive).hexdigest()
 interrupt_and_upgrade(middle, "skip-current", "skip")
 for package in fixtures:
     observe(package, None)
+assert adb("exec-out", "cat", path).stdout == archive
+print("PASS recreated picker import, private copies and unchanged export after upgrade", flush=True)
 print("PASS all three upgrade sources, rejected rollbacks and stable CE data directories", flush=True)
