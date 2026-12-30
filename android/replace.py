@@ -63,7 +63,7 @@ def select(package, filename, expected):
     assert pid.isdecimal() and pid not in pids
     pids.add(pid)
     sent = roots = False
-    labels = []
+    labels, packages = [], set()
     for _ in range(30):
         result = re.findall(r"^picker " + pid + r" (\w+)$",
                             shell("logcat", "-d", "-v", "raw", "-s", "RetentionCheck:I"), re.M)
@@ -75,10 +75,12 @@ def select(package, filename, expected):
         sleep(.5)
         if sent:
             continue
-        xml = adb("shell", "uiautomator", "dump", "/dev/tty", check=False).stdout
+        # /dev/tty requires an allocated terminal even on a headless runner.
+        xml = adb("shell", "-tt", "uiautomator", "dump", "/dev/tty", check=False).stdout
         if b"</hierarchy>" not in xml:
             continue
-        tree = ET.fromstring(xml[:xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
+        tree = ET.fromstring(xml[xml.index(b"<hierarchy"):xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
+        packages.update(n.get("package") for n in tree.iter("node"))
         nodes = [n for n in tree.iter("node") if n.get("package") in
                  ("com.android.documentsui", "com.google.android.documentsui") and n.get("enabled") == "true"]
         labels = [n.get("text") or n.get("content-desc") for n in nodes]
@@ -105,7 +107,9 @@ def select(package, filename, expected):
         shell("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
         roots = target == "show roots"
         sent = save or target == filename
-    raise RuntimeError(f"Missing {expected} receipt, tapped={sent}, picker labels={labels}")
+    if not packages:
+        raise RuntimeError("No Android UI hierarchy received")
+    raise RuntimeError(f"Missing {expected} receipt, tapped={sent}, packages={packages}, picker labels={labels}")
 
 
 def observe(package, name, rejection=None):
