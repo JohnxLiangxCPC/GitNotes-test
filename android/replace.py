@@ -71,17 +71,48 @@ def hierarchy():
         return ET.fromstring(xml[xml.index(b"<hierarchy"):xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
 
 
+def focused_window():
+    windows = shell("dumpsys", "window", "displays")
+    focus = re.findall(r"^\s*mCurrentFocus=(.+)$", windows, re.M)
+    return focus[0] if len(focus) == 1 else ""
+
+
+def wait_for_system(focus):
+    # Only the disposable AVD's launcher or System UI may block the fixture.
+    match = re.fullmatch(r"Window\{[\da-fA-F]+ u0 Application Not Responding: com\.android\.(launcher3|systemui)\}", focus)
+    if not match:
+        if "Application Not Responding" in focus:
+            raise RuntimeError("Unexpected ANR during native fallback")
+        return False
+    tree = hierarchy()
+    if tree is None:
+        return False
+    buttons = [n for n in tree.iter("node") if n.get("package") == "android"
+               and n.get("resource-id") == "android:id/aerr_wait" and n.get("text") == "Wait"
+               and n.get("enabled") == "true" and n.get("clickable") == "true"]
+    if len(buttons) != 1:
+        return False
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", buttons[0].get("bounds", ""))
+    if not bounds:
+        return False
+    x, y, right, bottom = map(int, bounds.groups())
+    if x >= right or y >= bottom or focused_window() != focus:
+        return False
+    print("Waiting once for AVD", match[1], flush=True)
+    shell("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+    return True
+
+
 def check_fallback(package, pid, expected):
     deadline = monotonic() + 30
-    read_tree = saw_package = False
+    read_tree = saw_package = waited = False
     while True:
         alive = adb("shell", "pidof", package, check=False).stdout.strip() == pid.encode()
         logs = shell("logcat", "-d", "-v", "raw", "-s", "StorageProbe:I").splitlines()
         terminated, attached = (logs.count(label + pid) for label in ("terminated ", "fallback "))
         assert terminated <= 1 and attached <= 1
         if not alive or monotonic() >= deadline:
-            windows = shell("dumpsys", "window", "displays").splitlines()
-            focus = next((s for s in windows if "mCurrentFocus=" in s), "")
+            focus = focused_window()
             focused = (" " + package + "/") in focus
             anr = "Application Not Responding" in focus
             raise RuntimeError(f"Missing native fallback: {alive=} {terminated=} {attached=} "
@@ -96,6 +127,9 @@ def check_fallback(package, pid, expected):
         read_tree = True
         nodes = [n for n in tree.iter("node") if n.get("package") == package]
         saw_package |= bool(nodes)
+        if not nodes and not waited:
+            waited = wait_for_system(focused_window())
+            continue
         if not any(n.get("class") == "android.widget.TextView" and n.get("text") == "renderer stopped " + pid
                    and n.get("enabled") == "true" for n in nodes):
             continue
