@@ -21,6 +21,7 @@ import java.util.zip.ZipOutputStream;
 
 public final class Check extends Activity {
     static { System.loadLibrary("identity"); }
+    private static native boolean checkLocks(int reader, int writer, int other);
 
     // Both apps use the same Java class name. Authorities must remain private
     // and unique across installations or Android rejects the second APK.
@@ -127,6 +128,16 @@ public final class Check extends Activity {
             if (result != RESULT_OK || !"content".equals(uri.getScheme())) throw new IllegalStateException();
             Path root = getFilesDir().toPath();
             if (request == 2) {
+                if (!"com.android.providers.downloads.documents".equals(uri.getAuthority()))
+                    throw new IllegalStateException("Expected local Downloads");
+                try (ParcelFileDescriptor reader = getContentResolver().openFileDescriptor(uri, "r");
+                     ParcelFileDescriptor writer = getContentResolver().openFileDescriptor(uri, "rw");
+                     ParcelFileDescriptor other = getContentResolver().openFileDescriptor(uri, "rw")) {
+                    if (!checkLocks(reader.getFd(), writer.getFd(), other.getFd())) {
+                        showResult("lock-failed");
+                        return;
+                    }
+                }
                 byte[] note = Files.readAllBytes(root.resolve("離線 筆記.md"));
                 CRC32 crc = new CRC32();
                 crc.update(note);

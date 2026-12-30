@@ -59,6 +59,12 @@ build parallel-current 1003 second false .parallel
 build skip 1001 first false .skip
 build skip-current 1003 first false .skip
 build parallel-wrong 1001 first false .parallel
+if [[ "$1" == 35 ]]; then
+  abi=x86_64
+  cc="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
+  mkdir -p "lib/$abi"
+  build control 1003 first false .control
+fi
 python3 - <<'PY'
 from android_upgrade import identity, require_compatible
 import subprocess

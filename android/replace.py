@@ -16,7 +16,8 @@ directory = Path(sys.argv[1])
 primary = "dev.example.probe"
 secondary = primary + ".parallel"
 middle = primary + ".skip"
-fixtures = (primary, secondary, middle)
+control = primary + ".control"
+fixtures = (primary, secondary, middle) + ((control,) if sys.argv[2] == "35" else ())
 activity = "/" + primary + ".Check"
 
 
@@ -112,9 +113,14 @@ def select(package, filename, expected):
         result = [n.get("text") for n in tree.iter("node")
                   if n.get("package") == package and n.get("text", "").startswith("picker ")]
         if result:
-            assert sent and result == [f"picker {operation} {expected}"], result
             current = shell("pidof", package)
             assert current.isdecimal() and (current == pid or current not in pids)
+            if save:
+                logs = shell("logcat", "-d", "-v", "raw", "-s", "RetentionCheck:I")
+                checks = [line for line in logs.splitlines() if line.startswith("locks " + current + " ")]
+                print("Downloads", checks, flush=True)
+                assert len(checks) == 1 and checks[0].split()[2] == expected_abi(package)
+            assert sent and result == [f"picker {operation} {expected}"], result
             assert shell("ps", "-o", "UID", "-p", current).split() == ["UID", str(owners_by_package[package][0])]
             pids.add(current)
             shell("am", "force-stop", package)
@@ -159,7 +165,24 @@ def select(package, filename, expected):
     raise RuntimeError(f"Missing {expected} receipt, tapped={sent}, packages={packages}, picker labels={labels}")
 
 
+def expected_abi(package):
+    return "x86_64" if package == control else abi
+
+
+def save_zip(package):
+    filename = "p" + secrets.token_hex(4) + ".zip"
+    path = "/sdcard/Download/" + filename
+    assert shell("test", "!", "-e", path) == ""
+    select(package, filename, "saved")
+    archive = adb("exec-out", "cat", path).stdout
+    with ZipFile(BytesIO(archive)) as z:
+        assert z.namelist() == ["日記.md"] and z.getinfo("日記.md").compress_type == ZIP_STORED
+        assert z.read("日記.md") == note(package)
+    return filename, path, archive
+
+
 def observe(package, name, rejection=None, *, interrupt=False):
+    abi = expected_abi(package)
     nonce = seeds[package]
     raw = note(package)
     draft = ("\ufeff# 草稿 🌙  \r\n" + nonce + "\r\ne\u0301\t  ").encode()
@@ -269,6 +292,11 @@ for alternate in [True, False]:
     shell("am", "force-stop", package)
 print("PASS isolated HTTPS and restored original HTTP database")
 
+if control in fixtures:
+    # Same API and Downloads provider, without the ARM translation layer.
+    observe(control, "control")
+    save_zip(control)
+
 # Use the same WebView origin, database name, file name and Java namespace.
 # The new package must start empty and retain its own bytes independently.
 for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDATE_INCOMPATIBLE"),
@@ -279,14 +307,7 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
     else:
         observe(secondary, name, reason)
     if name == "parallel":
-        filename = "p" + secrets.token_hex(4) + ".zip"
-        path = "/sdcard/Download/" + filename
-        assert shell("test", "!", "-e", path) == ""
-        select(primary, filename, "saved")
-        archive = adb("exec-out", "cat", path).stdout
-        with ZipFile(BytesIO(archive)) as z:
-            assert z.namelist() == ["日記.md"] and z.getinfo("日記.md").compress_type == ZIP_STORED
-            assert z.read("日記.md") == note(primary)
+        filename, path, archive = save_zip(primary)
         select(secondary, filename, "cancelled")
         observe(secondary, None)
         select(secondary, filename, "copied")
