@@ -65,6 +65,7 @@ def select(package, filename, expected):
     assert pid.isdecimal() and pid not in pids
     pids.add(pid)
     sent = roots = False
+    backs = 0
     labels, packages = [], set()
     for _ in range(30):
         result = re.findall(r"^picker " + pid + r" (\w+)$",
@@ -75,7 +76,7 @@ def select(package, filename, expected):
             print("PASS picker", expected, package, pid, flush=True)
             return
         sleep(.5)
-        if sent:
+        if sent and (not backs or backs >= 3):
             continue
         # /dev/tty requires an allocated terminal even on a headless runner.
         xml = adb("shell", "-tt", "uiautomator", "dump", "/dev/tty", check=False).stdout
@@ -85,14 +86,17 @@ def select(package, filename, expected):
         packages.update(n.get("package") for n in tree.iter("node"))
         nodes = [n for n in tree.iter("node") if n.get("package") == documents and n.get("enabled") == "true"]
         labels = [n.get("text") or n.get("content-desc") for n in nodes]
-        if not nodes:
-            focus = [line.strip() for line in shell("dumpsys", "window", "windows").splitlines()
+        if not nodes or expected == "cancelled":
+            focus = [line.strip() for line in shell("dumpsys", "window").splitlines()
                      if "mCurrentFocus=" in line]
-            if focus:
+            if not nodes or len(focus) != 1 or " " + documents + "/" not in focus[0]:
                 labels = focus + [n.get("resource-id") for n in tree.iter("node") if n.get("resource-id")][:12]
-            continue
+                continue
         if expected == "cancelled":
+            # Back may only dismiss a transient picker surface. Recheck the
+            # hierarchy and focused window before each additional key event.
             shell("input", "keyevent", "BACK")
+            backs += 1
             sent = True
             continue
         if save:
