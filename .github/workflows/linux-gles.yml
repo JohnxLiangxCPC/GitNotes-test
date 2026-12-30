@@ -1,0 +1,23 @@
+name: Linux GLES loader selection
+on:
+  push:
+    branches: [linux-gles-fallback]
+permissions:
+  contents: read
+jobs:
+  loader:
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test the system client and isolated fallback
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgles2 dpkg-dev
+          bash scripts/test-appimage-gles.sh
