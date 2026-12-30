@@ -1,0 +1,19 @@
+name: Android WebView selection rendering
+on:
+  push:
+    branches: [android-webview-selection]
+permissions:
+  contents: read
+jobs:
+  selection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [33, 35]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: TINT_CHECK=1 bash android/test.sh ${{ matrix.api }}

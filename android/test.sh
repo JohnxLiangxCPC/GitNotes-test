@@ -2,13 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 api="$1"
-[[ "$api" = 35 || "$api" = 36 ]]
+[[ "$api" = 35 || "$api" = 36 || ( "$api" = 33 && ${TINT_CHECK:-} = 1 ) ]]
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 tag=google_apis_ps16k
-if [[ "$api" = 35 ]]; then tag=google_apis; fi
+if [[ "$api" != 36 ]]; then tag=google_apis; fi
 image="system-images;android-$api;$tag;x86_64"
 sdkmanager --install "$image" "emulator" "platforms;android-35" "build-tools;35.0.0" </dev/null
-if [[ ${GITEA_SWITCH:-} != 1 ]]; then bash sdk-identity.sh; fi
+if [[ ${GITEA_SWITCH:-} != 1 && ${TINT_CHECK:-} != 1 ]]; then bash sdk-identity.sh; fi
 grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-$api/$tag/x86_64/source.properties"
 export ANDROID_USER_HOME="$RUNNER_TEMP/storage-user"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
@@ -63,4 +63,8 @@ if [[ ${GITEA_SWITCH:-} == 1 ]]; then
 fi
 # Wait for first-boot configuration changes and WebView provider preparation.
 sleep 25
+if [[ ${TINT_CHECK:-} == 1 ]]; then
+  bash android/tint.sh
+  exit 0
+fi
 python3 android/replace.py "$RUNNER_TEMP/fixture" "$api"
