@@ -1,23 +1,27 @@
 name: iOS software keyboard and editor
 on:
   push:
-    branches: [iphone-keyboard-ready]
+    branches: [ios-resume-draft]
 permissions:
   contents: read
 jobs:
   keyboard:
-    runs-on: macos-15-intel
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone]
+        include:
+          - device: iphone
+            runner: macos-15-intel
+          - device: ipad
+            runner: macos-26
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: xcodebuild -version
-      - name: Test visible system keyboard and recover last-line draft
+      - name: Check last-line input before and after backgrounding, then recover the draft
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
           python3 -u bridge/keyboard.py ${{ matrix.device }}

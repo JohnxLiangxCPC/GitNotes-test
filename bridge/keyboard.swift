@@ -30,24 +30,47 @@ import WebKit
     }
 
     private var keyboardPolls = 0
-    func waitForKeyboard(_ view: WKWebView) {
-        guard nextStep == 2 else { return }
+    private var backgrounded = false
+    private weak var editor: WKWebView?
+    @objc private func hidden(_ notification: Notification) {
+        frameHeight = 0
+    }
+    @objc private func enteredBackground(_ notification: Notification) {
+        guard mode == "edit", nextStep == 4 else { return }
+        backgrounded = true
+        save("background", String(ProcessInfo.processInfo.processIdentifier))
+    }
+    @objc private func becameActive(_ notification: Notification) {
+        guard backgrounded, let view = editor else { return }
+        backgrounded = false
+        save("active", String(ProcessInfo.processInfo.processIdentifier))
+        evaluate(view, "void window.checkResume()")
+    }
+    func waitForKeyboard(_ view: WKWebView, step: Int) {
+        guard nextStep == step else { return }
         // A cold simulator can resize the viewport before UIKit posts didShow.
         // Measure once after notification or record a failed sample at timeout.
         if frameHeight >= 130 || keyboardPolls >= 80 {
-            evaluate(view, "window.measure(2)", delay: 0.6)
+            evaluate(view, "window.measure(\(step))", delay: 0.6)
             return
         }
         keyboardPolls += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            self.waitForKeyboard(view)
+            self.waitForKeyboard(view, step: step)
         }
     }
 
     func open(_ view: WKWebView) {
+        editor = view
+        NotificationCenter.default.addObserver(self, selector: #selector(enteredBackground),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(becameActive),
+            name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(hidden),
+            name: UIResponder.keyboardDidHideNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(shown),
             name: UIResponder.keyboardDidShowNotification, object: nil)
-        view.load(URLRequest(url: URL(string: "tauri://localhost/index.html#\(mode)")!))
+        view.load(URLRequest(url: URL(string: "tauri://localhost/index.html#keyboard-\(mode)")!))
     }
 
     func evaluate(_ view: WKWebView, _ action: String, delay: Double = 0.8) {
@@ -106,6 +129,12 @@ import WebKit
             evaluate(view, "window.measure(1)")
         case "event:typed":
             evaluate(view, "window.measure(3)")
+        case "event:resumed":
+            keyboardPolls = 0
+            evaluate(view, "window.focusNote()", delay: 0.1)
+            waitForKeyboard(view, step: 4)
+        case "event:updated":
+            evaluate(view, "window.measure(5)")
         case "event:recovered":
             save("reopen", String(ProcessInfo.processInfo.processIdentifier))
         default:
@@ -132,13 +161,15 @@ import WebKit
             if step == 1 {
                 before = h
                 evaluate(view, "window.focusNote()", delay: 0.1)
-                waitForKeyboard(view)
+                waitForKeyboard(view, step: 2)
             } else if frameHeight < 130 || before - h < 110 || data["focus"] as? Bool != true {
                 mark("no visible keyboard")
-            } else if step == 2 {
+            } else if step == 2 || step == 4 {
                 guard let input = responder(view) else { mark("missing text input"); return }
-                input.insertText("x")
+                input.insertText(step == 2 ? "x" : "y")
             } else if step == 3 {
+                save("beforeSwitch", String(ProcessInfo.processInfo.processIdentifier))
+            } else if step == 5 {
                 save("edit", String(ProcessInfo.processInfo.processIdentifier))
             }
         }

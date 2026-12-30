@@ -121,19 +121,33 @@ with installed(device, identifier, app) as (udid, folder):
         with launch(udid, identifier, None, mode, "probe") as pid:
             require(pid not in pids, "Reused PID")
             pids.add(pid)
-            end = monotonic() + 90
-            while not (folder / mode).exists() and not (folder / "failure").exists():
-                require(monotonic() < end, mode + " timed out")
-                sleep(.2)
+            def receipt(name):
+                end = monotonic() + 90
+                while not (folder / name).exists():
+                    if (folder / "failure").exists():
+                        raise RuntimeError((folder / "failure").read_text()[:120])
+                    require(monotonic() < end, name + " timed out")
+                    sleep(.2)
+                require(int((folder / name).read_text()) == pid, "Wrong PID at " + name)
+
+            if mode == "edit":
+                receipt("beforeSwitch")
+                sim("launch", udid, "com.apple.Preferences", timeout=180)
+                receipt("background")
+                require(not (folder / "edit").exists(), "Finished before return")
+                message = sim("launch", udid, identifier, mode, "probe", timeout=180)
+                require(message == f"{identifier}: {pid}", "App restarted on resume")
+                receipt("active")
+                print("Background and return", device, pid, flush=True)
+            receipt(mode)
             if mode == "edit":
                 measurements = [json.loads(p.read_bytes()) for p in sorted(folder.glob("step*"))]
                 for item in measurements:
                     print("Measured", item, flush=True)
             if (folder / "failure").exists():
                 raise RuntimeError((folder / "failure").read_text()[:120])
-            require(int((folder / mode).read_text()) == pid, "Wrong PID")
             if mode == "edit":
-                require([m["step"] for m in measurements] == [1, 2, 3], "Missing steps")
+                require([m["step"] for m in measurements] == [1, 2, 3, 4, 5], "Missing steps")
                 for item in measurements:
                     require(item["device"] == device and item["pid"] == pid and
                             item["visible"] and item["correct"], "Mismatch")
