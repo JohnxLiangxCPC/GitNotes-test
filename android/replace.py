@@ -61,6 +61,32 @@ def note(package):
     return ("\ufeff# 日記 🌱  \r\n\r\n" + seeds[package] + "\r\ne\u0301\t  ").encode()
 
 
+def hierarchy():
+    # /dev/tty requires an allocated terminal even on a headless runner.
+    xml = adb("shell", "-tt", "uiautomator", "dump", "/dev/tty", check=False).stdout
+    if b"<hierarchy" in xml and b"</hierarchy>" in xml:
+        return ET.fromstring(xml[xml.index(b"<hierarchy"):xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
+
+
+def check_fallback(package, pid, expected):
+    for _ in range(10):
+        tree = hierarchy()
+        if tree is None:
+            continue
+        nodes = [n for n in tree.iter("node") if n.get("package") == package]
+        if not any(n.get("class") == "android.widget.TextView" and n.get("text") == "renderer stopped " + pid
+                   and n.get("enabled") == "true" for n in nodes):
+            continue
+        assert not any(n.get("class") == "android.webkit.WebView" for n in nodes)
+        assert shell("pidof", package) == pid
+        logs = shell("logcat", "-d", "-v", "raw", "-s", "StorageProbe:I").splitlines()
+        assert logs.count("terminated " + pid) == 1
+        assert [s.split(" ", 2)[2] for s in logs if s.startswith(pid + " ")] == [expected]
+        print("PASS renderer stopped mid-write, host survived", package, pid, flush=True)
+        return
+    raise RuntimeError("Missing native fallback")
+
+
 def select(package, filename, expected):
     save = expected == "saved"
     operation = secrets.token_hex(8)
@@ -75,11 +101,9 @@ def select(package, filename, expected):
     labels, packages = [], set()
     for _ in range(30):
         sleep(.5)
-        # /dev/tty requires an allocated terminal even on a headless runner.
-        xml = adb("shell", "-tt", "uiautomator", "dump", "/dev/tty", check=False).stdout
-        if b"</hierarchy>" not in xml:
+        tree = hierarchy()
+        if tree is None:
             continue
-        tree = ET.fromstring(xml[xml.index(b"<hierarchy"):xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
         packages.update(n.get("package") for n in tree.iter("node"))
         # The picker can outlive the launching process or its log buffer.
         # Only the calling activity displays the result of this operation.
@@ -133,7 +157,7 @@ def select(package, filename, expected):
     raise RuntimeError(f"Missing {expected} receipt, tapped={sent}, packages={packages}, picker labels={labels}")
 
 
-def observe(package, name, rejection=None):
+def observe(package, name, rejection=None, *, interrupt=False):
     nonce = seeds[package]
     raw = note(package)
     draft = ("\ufeff# 草稿 🌙  \r\n" + nonce + "\r\ne\u0301\t  ").encode()
@@ -150,8 +174,11 @@ def observe(package, name, rejection=None):
     path = shell("pm", "path", package)
     assert re.fullmatch(r"package:/data/app/[A-Za-z0-9~_./+=-]+/base\.apk", path), path
     assert adb("exec-out", "cat", path[8:]).stdout == installed[package]
-    start = shell("am", "start", "-W", "-n", package + activity,
-                  *(["--es", "seed", nonce] if fresh else []))
+    args = ["--es", "seed", nonce] if fresh else []
+    if interrupt:
+        assert not fresh
+        args += ["--ez", "interrupt", "true"]
+    start = shell("am", "start", "-W", "-n", package + activity, *args)
     assert "Status: ok" in start, start
     pid = shell("pidof", package)
     assert pid.isdecimal() and pid not in pids, pid
@@ -196,13 +223,23 @@ def observe(package, name, rejection=None):
     print("PASS", package, name or "reopen", rejection or "retained", uid, pid, first, len(raw), match[3][:12],
           "active APK", sha256(installed[package]).hexdigest()[:12], flush=True)
     receipt(pid, expected)
+    if interrupt:
+        check_fallback(package, pid, expected)
     shell("am", "force-stop", package)
     return expected
+
+
+def interrupt_and_reopen(package):
+    before = observe(package, None, interrupt=True)
+    assert observe(package, None) == before
+    print("PASS recovered committed draft after interrupted transaction", package, flush=True)
 
 
 for name, rejection in [("baseline", None), ("equal", None),
                         ("older", "INSTALL_FAILED_VERSION_DOWNGRADE"),
                         ("unrelated", "INSTALL_FAILED_UPDATE_INCOMPATIBLE"), ("newer", None)]:
+    if name == "newer":
+        interrupt_and_reopen(primary)
     expected = observe(primary, name, rejection)
 package = primary
 uid = owners_by_package[primary][0]
@@ -226,6 +263,8 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
                      ("parallel-update", None)]:
     observe(secondary, name, reason)
     assert owners_by_package[secondary][0] != uid
+    if name == "parallel-update":
+        interrupt_and_reopen(secondary)
     if name == "parallel":
         filename = "p" + secrets.token_hex(4) + ".zip"
         path = "/sdcard/Download/" + filename

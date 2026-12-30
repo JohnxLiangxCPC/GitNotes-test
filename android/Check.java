@@ -37,6 +37,8 @@ public final class Check extends Activity {
 
     private void inspect(String nonce) throws Exception {
         final boolean control = getIntent().getBooleanExtra("control", false);
+        final boolean interrupt = getIntent().getBooleanExtra("interrupt", false);
+        if (interrupt && (control || nonce != null)) throw new IllegalArgumentException();
         if (nonce != null && (control || !nonce.matches("[0-9a-f]{32}"))) throw new IllegalArgumentException();
         final String base = (control ? "https" : "http") + "://tauri.localhost/";
         final String page;
@@ -48,9 +50,25 @@ public final class Check extends Activity {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setBlockNetworkLoads(true);
+        if (interrupt) web.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (view != web || detail.didCrash()) return false;
+                ((android.view.ViewGroup) view.getParent()).removeView(view);
+                view.destroy();
+                android.widget.TextView panel = new android.widget.TextView(Check.this);
+                panel.setText("renderer stopped " + android.os.Process.myPid());
+                setContentView(panel);
+                return true;
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage msg) {
                 String receipt = msg.message();
+                if (interrupt && receipt.equals("pending")) {
+                    if (web.getWebViewRenderProcess() == null || !web.getWebViewRenderProcess().terminate())
+                        throw new IllegalStateException("Renderer termination refused");
+                    Log.i("StorageProbe", "terminated " + android.os.Process.myPid());
+                }
                 if (receipt.matches("isolated|restored [0-9]+ [a-f0-9]{64}|failed [A-Za-z]+")) {
                     Log.i("StorageProbe", android.os.Process.myPid() + " " +
                           WebView.getCurrentWebViewPackage().versionName + " " + receipt);
@@ -61,7 +79,7 @@ public final class Check extends Activity {
         setContentView(web);
         String seed = nonce == null ? "null" : "'" + nonce + "'";
         String html = "<!doctype html><meta charset=utf-8><script>window.checkOrigin=" +
-                control + ";window.seed=" + seed + ";\n" + page + "</script>";
+                control + ";window.seed=" + seed + ";window.interrupt=" + interrupt + ";\n" + page + "</script>";
         web.loadDataWithBaseURL(base, html, "text/html", "utf-8", null);
     }
 

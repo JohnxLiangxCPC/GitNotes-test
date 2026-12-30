@@ -48,7 +48,7 @@
   const body = read.objectStore('body').get('note');
   const totals = stores.map(s => read.objectStore(s).count());
   await done;
-  db.close();
+  if (!window.interrupt) db.close();
   if (!metadata.result || typeof body.result !== 'string') throw failure('MissingRecord');
   const bytes = encoder.encode(body.result);
   if (metadata.result.revision !== 17 || metadata.result.size !== bytes.length ||
@@ -56,4 +56,25 @@
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   console.log('restored ' + bytes.length + ' ' +
     Array.from(hash, b => b.toString(16).padStart(2, '0')).join(''));
+  if (window.interrupt) {
+    const tx = db.transaction(stores, 'readwrite', { durability: 'strict' });
+    const catalog = tx.objectStore('catalog');
+    const finished = finish(tx);
+    catalog.put({ revision: 18, size: 0 }, 'note');
+    // Only request termination after reading our uncommitted write. Queue a
+    // read from each callback so the browser cannot auto-commit the half-pair.
+    const check = catalog.get('note');
+    check.onsuccess = () => {
+      if (check.result?.revision !== 18) return tx.abort();
+      const deadline = performance.now() + 10000;
+      function hold() {
+        if (performance.now() >= deadline) return tx.abort();
+        catalog.count().onsuccess = hold;
+      }
+      hold();
+      console.log('pending');
+    };
+    await finished;
+    throw failure('UnexpectedCommit');
+  }
 })().catch(e => console.log('failed ' + e.name));
