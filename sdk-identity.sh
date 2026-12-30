@@ -48,22 +48,24 @@ build baseline 1000 first false
 build equal 1000 first false
 build newer 1001 first false
 build latest 1002 first false
-build current 1003 first false
+build current 1004 first false
 build older 999 first false
 build unrelated 1001 second false
 build debug 1001 first true
 build parallel 1000 second false .parallel
 build parallel-update 1001 second false .parallel
 build parallel-latest 1002 second false .parallel
-build parallel-current 1003 second false .parallel
+build parallel-current 1004 second false .parallel
 build skip 1001 first false .skip
-build skip-current 1003 first false .skip
+build skip-current 1004 first false .skip
+build prior 1003 first false .prior
+build prior-current 1004 first false .prior
 build parallel-wrong 1001 first false .parallel
 if [[ "$1" == 35 ]]; then
   abi=x86_64
   cc="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
   mkdir -p "lib/$abi"
-  build control 1003 first false .control
+  build control 1004 first false .control
 fi
 python3 - <<'PY'
 from android_upgrade import identity, require_compatible
@@ -83,15 +85,18 @@ require_compatible(read("newer"), read("latest"))
 assert (base[0], read("newer")[0], read("latest")[0]) == (parallel[0], previous[0], latest[0]) == (1000, 1001, 1002)
 middle = identity(Path("skip.apk"), "dev.example.probe.skip", personal=True)
 assert middle == (1001, base[1])
+prior = identity(Path("prior.apk"), "dev.example.probe.prior", personal=True)
+assert prior == (1003, base[1])
 for source, name, package in [(read("latest"), "current", "dev.example.probe"),
                               (parallel, "parallel-current", other),
+                              (prior, "prior-current", "dev.example.probe.prior"),
                               (middle, "skip-current", "dev.example.probe.skip")]:
     target = identity(Path(name + ".apk"), package, personal=True)
     require_compatible(source, target)
-    assert target[0] == 1003
+    assert target[0] == 1004
     print("PASS upgrade pair", package, source[0], target[0])
 assert identity(Path("parallel-wrong.apk"), other, personal=True)[1] == base[1]
-print("PASS three package IDs, two test signers and matching upgrades")
+print("PASS four package IDs, two test signers and matching upgrades")
 for name in ("equal","newer","older","unrelated","debug","unsigned-newer"):
     try:
         info = read(name)
