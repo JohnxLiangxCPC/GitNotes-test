@@ -4,6 +4,8 @@ style.textContent = [
   'body { --ink: 12, 72, 135; background: white }',
   'body.night { --ink: 182, 207, 231; background: black }',
   'button { width: 160px; height: 48px; display: block; background: none }',
+  'button.item { height: auto; min-height: 48px; overflow-wrap: anywhere }',
+  'button.item:focus { outline: 2px solid rgb(var(--ink)); outline-offset: -2px }',
   '.mixed { background: color-mix(in srgb, rgb(var(--ink)) 20%, transparent) }',
   'button[aria-current] { background: rgba(var(--ink), .2); box-shadow: inset 4px 0 rgb(var(--ink)) }'
 ].join('\n');
@@ -11,6 +13,8 @@ document.head.append(style);
 document.body.insertAdjacentHTML('beforeend',
   '<button class="mixed">Control</button><button>Alpha</button><button>Beta</button>');
 const [control, a, b] = document.querySelectorAll('button');
+a.className = b.className = 'item';
+b.textContent = '遠足'.repeat(30) + '.md';
 const mixed = CSS.supports('background', 'color-mix(in srgb, teal, transparent)');
 function check(test, name) { if (!test) throw Error(name); }
 requestAnimationFrame(() => {
@@ -23,18 +27,23 @@ requestAnimationFrame(() => {
       check((getComputedStyle(control).backgroundColor !== clear) === mixed, 'control');
       for (const [on, off] of [[a,b],[b,a]]) {
         const before = on.getBoundingClientRect();
+        on.focus();
+        check(document.activeElement === on, 'initial focus');
         off.removeAttribute('aria-current');
         on.setAttribute('aria-current', 'page');
+        off.focus();
         const active = getComputedStyle(on), other = getComputedStyle(off);
+        check(document.activeElement === off && other.outlineStyle === 'solid', 'separate focus');
         check(active.backgroundColor === 'rgba(' + rgb + ', 0.2)', 'tint');
         check(active.boxShadow.includes('inset') && active.boxShadow.includes(rgb), 'marker');
         check(other.backgroundColor === clear && other.boxShadow === 'none', 'unselected');
         const after = on.getBoundingClientRect();
-        check(before.width === after.width && before.height === after.height && after.height === 48, 'size');
+        check(before.width === after.width && before.height === after.height && after.height >= 48, 'size');
+        check(b.offsetHeight > a.offsetHeight && b.scrollWidth <= b.clientWidth, 'long name');
         count++;
       }
     }
-    console.log('PASS color-mix=' + mixed + ' themes=2 selections=' + count);
+    console.log('PASS color-mix=' + mixed + ' themes=2 selections=' + count + ' focus=ok wrap=ok');
   } catch (e) {
     console.log('FAIL ' + e.message);
   }
