@@ -65,26 +65,30 @@ function verifyInput(count) {
     check(getComputedStyle(on).boxShadow.includes('inset') &&
           getComputedStyle(off).boxShadow === 'none', 'selection marker');
   }
-  select(a, b);
-  a.focus();
+  select(b, a);
+  control.focus();
   let keyboard = false, touch = false;
-  a.addEventListener('pointerdown', e => { touch = e.isTrusted && e.pointerType === 'touch'; });
+  b.addEventListener('pointerdown', e => { touch = e.isTrusted && e.pointerType === 'touch'; });
   document.addEventListener('click', e => {
     try {
       check(e.isTrusted, 'untrusted click');
       if (!keyboard) {
-        check(e.target === b && document.activeElement === b && e.detail === 0, 'keyboard activation');
-        check(a.hasAttribute('aria-current') && !b.hasAttribute('aria-current') &&
-              getComputedStyle(b).outlineStyle === 'solid', 'tab changed selection');
-        select(b, a);
-        keyboard = true;
-        const rect = a.getBoundingClientRect();
-        const x = Math.round((rect.left + rect.width / 2) * devicePixelRatio);
-        const y = Math.round((rect.top + rect.height / 2) * devicePixelRatio);
-        console.log('TAP ' + x + ' ' + y);
-      } else {
-        check(touch && e.target === a && b.hasAttribute('aria-current'), 'touch activation');
+        check(e.target === a && document.activeElement === a && e.detail === 0, 'keyboard activation');
+        check(b.hasAttribute('aria-current') && !a.hasAttribute('aria-current') &&
+              getComputedStyle(a).outlineStyle === 'solid', 'tab changed selection');
         select(a, b);
+        keyboard = true;
+        // Measure the wrapped row after keyboard activation and scrolling.
+        b.scrollIntoView({block: 'center'});
+        requestAnimationFrame(() => {
+          const rect = b.getBoundingClientRect();
+          const x = Math.round((rect.left + rect.width / 2) * devicePixelRatio);
+          const y = Math.round((rect.top + rect.height / 2) * devicePixelRatio);
+          console.log('TAP ' + x + ' ' + y);
+        });
+      } else {
+        check(touch && e.target === b && a.hasAttribute('aria-current'), 'touch activation');
+        select(b, a);
         console.log('PASS color-mix=' + mixed + ' themes=2 selections=' + count + ' focus=ok wrap=ok keys=ok touch=ok');
       }
     } catch (e) {
