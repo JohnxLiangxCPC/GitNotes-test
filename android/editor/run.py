@@ -211,6 +211,10 @@ def exercise(adb, apk, scenario="background"):
             adb("shell", "input", "keyevent", "KEYCODE_B", "KEYCODE_HOME")
             events = wait_for(adb, pid, "saved-2")
         print("Edit phase", scenario, events, flush=True)
+        if scenario in ("ime-home", "ime-resume-cancel"):
+            progress = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
+            print("WebView events", [mark for mark in progress.splitlines() if mark.startswith("input:")],
+                  flush=True)
         verify_events(events, scenario)
         adb("shell", "am", "force-stop", PACKAGE)
         require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "force stop")

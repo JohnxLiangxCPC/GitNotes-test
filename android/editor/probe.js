@@ -108,6 +108,16 @@ async function editIme(mode) {
     else saves++;
   }, () => report("failed-snapshot"));
   const input = view.contentDOM.editContext || view.contentDOM;
+  if (mode === "ime-home" || mode === "ime-resume-cancel") {
+    // Log the event order only. Never log text from the input connection.
+    for (const event of ["compositionstart", "compositionend", "input"]) {
+      input.addEventListener(event, () => console.log("input:" + event));
+    }
+    document.addEventListener("visibilitychange", () =>
+      console.log(document.hidden ? "input:hidden" : "input:visible"));
+    window.addEventListener("blur", () => console.log("input:blur"));
+    window.addEventListener("focus", () => console.log("input:focus"));
+  }
   let starts = 0;
   let ends = 0;
   input.addEventListener("compositionstart", () => starts++);
@@ -162,6 +172,14 @@ async function editIme(mode) {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     if (resumed || !document.hidden || performance.now() - start < 1400)
       return report("failed-hidden-interval");
+    // Capture the durable state before asking for any more writes.
+    const suspended = await readOnlyDraft();
+    if (ends || !view.compositionStarted) {
+      if (suspended.text === base.text && suspended.draft.revision === base.draft.revision)
+        return report("failed-ended-original-retained");
+      if (suspended.text === prefix + "你") return report("failed-ended-candidate-saved");
+      return report("failed-ended-other-revision");
+    }
     tracker.periodicSnapshot();
     if (await tracker.flush()) return report("failed-hidden-flush");
     const held = await readOnlyDraft();
