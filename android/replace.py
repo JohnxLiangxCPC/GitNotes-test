@@ -189,10 +189,9 @@ def observe(package, name, rejection=None, *, interrupt=False):
     ids = re.findall(r"(?m)^[ \t]*(userId|appId)=([0-9]+)[ \t]*$", details)
     owners = re.findall(r"(?m)^[ \t]*User 0: ([^\n]+)", details)
     stamps = re.findall(r"(?m)^[ \t]*firstInstallTime=([^\r\n]+)", details)
-    print("Identity", [k for k, _ in ids], "users", len(owners), "stamps", len(stamps),
-          "inode", any("ceDataInode=" in record for record in owners), flush=True)
     assert len(ids) == len(owners) == len(stamps) == 1
     assert "installed=true" in owners[0].split()
+    inode, = re.findall(r"\bceDataInode=([1-9][0-9]*)\b", owners[0])
     uid = int(ids[0][1])
     assert 10000 <= uid <= 19999
     # pm filters by substring, so the base name can return both installs.
@@ -216,7 +215,7 @@ def observe(package, name, rejection=None, *, interrupt=False):
     assert imported == ([copied] if package == secondary and copied else []), "Unexpected ZIP after restart"
     first = int(match[1])
     assert first > 0 and int(match[2]) == len(raw) and match[3] == sha256(raw).hexdigest()
-    identity = (uid, stamps[0], first)
+    identity = (uid, stamps[0], first, inode)
     if fresh:
         owners_by_package[package] = identity
     assert owners_by_package[package] == identity
@@ -237,7 +236,8 @@ def interrupt_and_reopen(package):
 
 for name, rejection in [("baseline", None), ("equal", None),
                         ("older", "INSTALL_FAILED_VERSION_DOWNGRADE"),
-                        ("unrelated", "INSTALL_FAILED_UPDATE_INCOMPATIBLE"), ("newer", None)]:
+                        ("unrelated", "INSTALL_FAILED_UPDATE_INCOMPATIBLE"), ("newer", None),
+                        ("latest", None), ("newer", "INSTALL_FAILED_VERSION_DOWNGRADE")]:
     if name == "newer":
         interrupt_and_reopen(primary)
     expected = observe(primary, name, rejection)
@@ -260,10 +260,10 @@ print("PASS isolated HTTPS and restored original HTTP database")
 # Use the same WebView origin, database name, file name and Java namespace.
 # The new package must start empty and retain its own bytes independently.
 for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDATE_INCOMPATIBLE"),
-                     ("parallel-update", None)]:
+                     ("parallel-latest", None), ("parallel-update", "INSTALL_FAILED_VERSION_DOWNGRADE")]:
     observe(secondary, name, reason)
     assert owners_by_package[secondary][0] != uid
-    if name == "parallel-update":
+    if name == "parallel-latest":
         interrupt_and_reopen(secondary)
     if name == "parallel":
         filename = "p" + secrets.token_hex(4) + ".zip"
@@ -283,3 +283,4 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
     assert adb("exec-out", "cat", path).stdout == archive
     print("PASS private ZIP after grant expiry, unchanged export after", name, flush=True)
     print("PASS isolated private files and WebView drafts after", name, flush=True)
+print("PASS sequential and skipped upgrades, rejected rollbacks and stable CE data directories", flush=True)
