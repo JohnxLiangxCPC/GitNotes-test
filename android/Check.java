@@ -20,6 +20,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 public final class Check extends Activity {
+    static { System.loadLibrary("identity"); }
+
     // Both apps use the same Java class name. Authorities must remain private
     // and unique across installations or Android rejects the second APK.
     public static final class Local extends android.content.ContentProvider {

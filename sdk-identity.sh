@@ -2,11 +2,19 @@
 # Disposable test activity. Keys never leave this runner.
 set -euo pipefail
 tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+case "$1" in
+  35) abi=arm64-v8a; target=aarch64 ;;
+  36) abi=x86_64; target=x86_64 ;;
+  *) exit 2 ;;
+esac
+ndk=27.3.13750724
+cc="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/$target-linux-android26-clang"
+if [[ ! -x "$cc" ]]; then sdkmanager --install "ndk;$ndk" </dev/null; fi
 scratch="$RUNNER_TEMP/fixture"
 mkdir "$scratch"
 mkdir "$scratch/assets"
 cp android/storage.js "$scratch/assets/"
-cp android/Check.java "$scratch/"
+cp android/Check.java android/identity.c "$scratch/"
 cp android_upgrade.py "$scratch/"
 cd "$scratch"
 for alias in first second; do
@@ -16,6 +24,7 @@ done
 jar="$ANDROID_HOME/platforms/android-35/android.jar"
 javac -encoding UTF-8 --release 8 -classpath "$jar" -d . Check.java
 "$tools/d8" --lib "$jar" --min-api 26 dev/example/probe/Check*.class
+mkdir -p "lib/$abi"
 build() {
   local name="$1" code="$2" alias="$3" debug="$4" id="dev.example.probe${5:-}"
   cat > AndroidManifest.xml <<XML
@@ -29,7 +38,9 @@ build() {
 </manifest>
 XML
   "$tools/aapt2" link -A assets --manifest AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-35/android.jar" -o "unsigned-$name.apk"
-  zip -q "unsigned-$name.apk" classes.dex
+  "$cc" -shared -fPIC -Wl,-z,max-page-size=16384 -DREVISION="$code" \
+    identity.c -llog -o "lib/$abi/libidentity.so"
+  zip -q -0 "unsigned-$name.apk" classes.dex "lib/$abi/libidentity.so"
   "$tools/zipalign" -P 16 -f 4 "unsigned-$name.apk" "aligned-$name.apk"
   "$tools/apksigner" sign --ks "$alias.p12" --ks-pass pass:android --out "$name.apk" "aligned-$name.apk"
 }

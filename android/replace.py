@@ -29,6 +29,10 @@ def shell(*args):
 
 assert shell("getprop", "ro.kernel.qemu") == "1"
 assert shell("getprop", "ro.build.version.sdk") == sys.argv[2]
+abi, page = {"35": ("arm64-v8a", "4096"), "36": ("x86_64", "16384")}[sys.argv[2]]
+assert shell("getprop", "ro.product.cpu.abi") == "x86_64"
+assert abi in shell("getprop", "ro.product.cpu.abilist").split(",")
+assert shell("getconf", "PAGE_SIZE") == page
 packages = shell("pm", "list", "packages", "-u").splitlines()
 assert "package:android" in packages and all("package:" + p not in packages for p in (primary, secondary))
 system = shell("pm", "list", "packages", "-s", "documentsui").splitlines()
@@ -175,6 +179,12 @@ def observe(package, name, rejection=None):
             break
         sleep(.3)
     assert match, "missing receipt"
+    # A rejected update must still start the previous native library.
+    version, = re.findall(r"(?m)^\s*versionCode=(\d+)\b", details)
+    assert re.findall(r"(?m)^\s*primaryCpuAbi=(\S+)", details) == [abi]
+    native = re.findall(r"^native " + pid + r" (\S+) (\d+) (\d+)$", logs, re.M)
+    assert native == [(abi, version, page)], native
+    print("PASS native load", abi, version, page, name or "reopen", flush=True)
     imported = re.findall(r"^private " + pid + r" ([0-9a-f]{64})$", logs, re.M)
     assert imported == ([copied] if package == secondary and copied else []), "Unexpected ZIP after restart"
     first = int(match[1])
