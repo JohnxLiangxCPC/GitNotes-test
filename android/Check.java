@@ -120,9 +120,16 @@ public final class Check extends Activity {
         startActivityForResult(picker, "open".equals(action) ? 1 : 2);
     }
 
+    private int pickerPid;
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (pickerPid != 0) state.putInt("pickerPid", pickerPid);
+    }
+
     private void showResult(String result) {
         android.widget.TextView receipt = new android.widget.TextView(this);
-        receipt.setText("picker " + getIntent().getStringExtra("operation") + " " + result);
+        receipt.setText("picker " + getIntent().getStringExtra("operation") + " " + pickerPid + " " + result);
         setContentView(receipt);
     }
 
@@ -196,7 +203,15 @@ public final class Check extends Activity {
             Path file = getFilesDir().toPath().resolve("離線 筆記.md");
             String action = getIntent().getStringExtra("picker");
             if (action != null) {
-                if (state == null) select(action);
+                if (state == null) {
+                    pickerPid = android.os.Process.myPid();
+                    Log.i("RetentionCheck", "launch " + getIntent().getStringExtra("operation") + " " +
+                            android.os.Process.myUid() + " " + pickerPid);
+                    select(action);
+                } else {
+                    pickerPid = state.getInt("pickerPid");
+                    if (pickerPid <= 0) throw new IllegalStateException("Missing picker state");
+                }
                 return;
             }
             String nonce = getIntent().getStringExtra("seed");

@@ -143,17 +143,30 @@ def check_fallback(package, pid, expected):
         return
 
 
-def select(package, filename, expected, internal=False):
+def select(package, filename, expected, internal=False, *, interrupt=False):
     save = expected in ("saved", "lock-failed")
+    assert not interrupt or (package == secondary and expected == "cancelled")
     operation = secrets.token_hex(8)
     args = ["-n", package + activity, "--es", "picker", filename if save else "open",
             "--es", "operation", operation, "--es", "documents", documents]
     if internal:
         args.extend(["--ez", "internal", "true"])
     assert "Status: ok" in shell("am", "start", "-W", *args)
-    pid = shell("pidof", package)
-    assert pid.isdecimal() and pid not in pids
+    # Once DocumentsUI has opened, Android can already have reclaimed the caller.
+    logs = shell("logcat", "-d", "-v", "raw", "-s", "RetentionCheck:I")
+    owner = str(owners_by_package[package][0])
+    pid, = re.findall(rf"^launch {operation} {owner} ([1-9][0-9]*)$", logs, re.M)
+    assert pid not in pids
     pids.add(pid)
+
+    def caller_absent():
+        probe = adb("shell", "pidof", package, check=False)
+        if probe.returncode == 1 and not probe.stdout.strip():
+            return True
+        assert probe.returncode == 0 and probe.stdout.strip() == pid.encode()
+        return False
+
+    absent = caller_absent()
     sent = roots = False
     backs = 0
     labels, packages = [], set()
@@ -178,8 +191,10 @@ def select(package, filename, expected, internal=False):
                 if expected == "lock-failed":
                     assert not internal and package == primary and abi == "arm64-v8a"
                     assert checks == [f"locks {current} arm64-v8a same=1,1 flock=38,38 ofd=38,-1,-1"]
-            assert sent and result == [f"picker {operation} {expected}"], result
-            assert shell("ps", "-o", "UID", "-p", current).split() == ["UID", str(owners_by_package[package][0])]
+            assert sent and result == [f"picker {operation} {pid} {expected}"], "Unexpected picker result"
+            assert not interrupt or absent
+            assert not absent or current != pid
+            assert shell("ps", "-o", "UID", "-p", current).split() == ["UID", owner]
             pids.add(current)
             shell("am", "force-stop", package)
             print("PASS picker", expected, package, pid, current, flush=True)
@@ -195,6 +210,17 @@ def select(package, filename, expected, internal=False):
                 labels = focus + [n.get("resource-id") for n in tree.iter("node") if n.get("resource-id")][:12]
                 continue
         if expected == "cancelled":
+            if interrupt and not absent:
+                # Reclaim only the background fixture. Force-stop would destroy
+                # the task, including the outstanding picker result.
+                shell("am", "kill", "--user", "0", secondary)
+                for _ in range(20):
+                    sleep(.25)
+                    if caller_absent():
+                        absent = True
+                        break
+                assert absent, "Picker caller still alive"
+                continue
             # Back may only dismiss a transient picker surface. Recheck the
             # hierarchy and focused window before each additional key event.
             shell("input", "keyevent", "BACK")
@@ -378,6 +404,8 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
             observe(primary, None)
         filename, path, archive = save_zip(primary, internal)
         select(secondary, filename, "cancelled", internal)
+        observe(secondary, None)
+        select(secondary, filename, "cancelled", internal, interrupt=True)
         observe(secondary, None)
         select(secondary, filename, "copied", internal)
         copied = sha256(archive).hexdigest()
