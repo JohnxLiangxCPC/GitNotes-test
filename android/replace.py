@@ -59,7 +59,9 @@ def note(package):
 
 def select(package, filename, expected):
     save = expected == "saved"
-    args = ["-n", package + activity, "--es", "picker", filename if save else "open", "--es", "documents", documents]
+    operation = secrets.token_hex(8)
+    args = ["-n", package + activity, "--es", "picker", filename if save else "open",
+            "--es", "operation", operation, "--es", "documents", documents]
     assert "Status: ok" in shell("am", "start", "-W", *args)
     pid = shell("pidof", package)
     assert pid.isdecimal() and pid not in pids
@@ -68,22 +70,28 @@ def select(package, filename, expected):
     backs = 0
     labels, packages = [], set()
     for _ in range(30):
-        result = re.findall(r"^picker " + pid + r" (\w+)$",
-                            shell("logcat", "-d", "-v", "raw", "-s", "RetentionCheck:I"), re.M)
-        if result:
-            assert sent and result == [expected], result
-            shell("am", "force-stop", package)
-            print("PASS picker", expected, package, pid, flush=True)
-            return
         sleep(.5)
-        if sent and (not backs or backs >= 3):
-            continue
         # /dev/tty requires an allocated terminal even on a headless runner.
         xml = adb("shell", "-tt", "uiautomator", "dump", "/dev/tty", check=False).stdout
         if b"</hierarchy>" not in xml:
             continue
         tree = ET.fromstring(xml[xml.index(b"<hierarchy"):xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
         packages.update(n.get("package") for n in tree.iter("node"))
+        # The picker can outlive the launching process or its log buffer.
+        # Only the calling activity displays the result of this operation.
+        result = [n.get("text") for n in tree.iter("node")
+                  if n.get("package") == package and n.get("text", "").startswith("picker ")]
+        if result:
+            assert sent and result == [f"picker {operation} {expected}"], result
+            current = shell("pidof", package)
+            assert current.isdecimal() and (current == pid or current not in pids)
+            assert shell("ps", "-o", "UID", "-p", current).split() == ["UID", str(owners_by_package[package][0])]
+            pids.add(current)
+            shell("am", "force-stop", package)
+            print("PASS picker", expected, package, pid, current, flush=True)
+            return
+        if sent and (not backs or backs >= 3):
+            continue
         nodes = [n for n in tree.iter("node") if n.get("package") == documents and n.get("enabled") == "true"]
         labels = [n.get("text") or n.get("content-desc") for n in nodes]
         if not nodes or expected == "cancelled":

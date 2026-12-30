@@ -88,11 +88,18 @@ public final class Check extends Activity {
         startActivityForResult(picker, "open".equals(action) ? 1 : 2);
     }
 
+    private void showResult(String result) {
+        android.widget.TextView receipt = new android.widget.TextView(this);
+        receipt.setText("picker " + getIntent().getStringExtra("operation") + " " + result);
+        setContentView(receipt);
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        String tag = "picker " + android.os.Process.myPid() + " ";
+        if (request != ("open".equals(getIntent().getStringExtra("picker")) ? 1 : 2))
+            throw new IllegalStateException("Unexpected activity result");
         if (result == RESULT_CANCELED) {
-            Log.i("RetentionCheck", tag + "cancelled");
+            showResult("cancelled");
             return;
         }
         try {
@@ -115,7 +122,7 @@ public final class Check extends Activity {
                         out.closeEntry();
                     }
                 }
-                Log.i("RetentionCheck", tag + "saved");
+                showResult("saved");
             } else if (request == 1) {
                 if (checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
                     throw new IllegalStateException("No read grant");
@@ -124,7 +131,7 @@ public final class Check extends Activity {
                 }
                 Files.write(root.resolve("source"), uri.toString().getBytes(StandardCharsets.UTF_8),
                         StandardOpenOption.CREATE_NEW);
-                Log.i("RetentionCheck", tag + "copied");
+                showResult("copied");
             }
         } catch (Exception e) {
             throw new IllegalStateException(e);
