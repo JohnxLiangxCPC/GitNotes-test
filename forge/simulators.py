@@ -14,7 +14,9 @@ binary = Path(sys.argv[1]).resolve(strict=True)
 devices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
 failed = []
 retry = sys.argv[2:] == ["--ipad-https"]
-assert retry or len(sys.argv) == 2
+switch = sys.argv[2:] == ["--switch"]
+assert retry or switch or len(sys.argv) == 2
+methods = ("switch",) if switch else ("https",) if retry else ("https", "ssh")
 for family in (("iPad",) if retry else ("iPhone", "iPad")):
     choices = [(tuple(map(int, key.split(".iOS-")[1].split("-"))), item["name"], item["udid"])
                for key, items in devices.items() if ".iOS-" in key for item in items
@@ -24,11 +26,11 @@ for family in (("iPad",) if retry else ("iPhone", "iPad")):
     try:
         sim("bootstatus", device, "-b")
         env = dict(os.environ, FIXTURE_SIMULATOR=device, FIXTURE_BINARY=str(binary))
-        for method in (("https",) if retry else ("https", "ssh")):
+        for method in methods:
             print("Starting", family, method, flush=True)
             args = [sys.executable, "-u", "forge/run.py"]
-            if method == "ssh":
-                args.append("--ssh")
+            if method != "https":
+                args.append("--" + method)
             result = subprocess.run(args, env=env, timeout=420)
             if result.returncode:
                 failed.append((family, method))

@@ -1,7 +1,7 @@
-name: iOS Gitea transport
+name: iOS Gitea transport switch
 on:
   push:
-    branches: [ios-gitea-transport]
+    branches: [ios-gitea-switch]
 
 permissions:
   contents: read
@@ -44,9 +44,9 @@ jobs:
           fi
           grep -E 'minos +15[.]4$' "$RUNNER_TEMP/versions"
           shasum -a 256 "$client"
-      - name: Retry iPad HTTPS only
+      - name: Switch a single checkout on iPhone and iPad
         if: matrix.target == 'x86_64-apple-ios'
         run: |
           python -m pip install --only-binary=:all: cryptography==46.0.3 bcrypt==4.3.0
           python forge/run.py --check-key
-          python -u forge/simulators.py forge/target/x86_64-apple-ios/debug/fixture-https --ipad-https
+          python -u forge/simulators.py forge/target/x86_64-apple-ios/debug/fixture-https --switch
