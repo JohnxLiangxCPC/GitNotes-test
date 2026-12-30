@@ -58,10 +58,15 @@ public final class Check extends Activity {
             @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 if (view != web || detail.didCrash()) return false;
                 ((android.view.ViewGroup) view.getParent()).removeView(view);
+                if (view.getParent() != null) return false;
                 view.destroy();
                 android.widget.TextView panel = new android.widget.TextView(Check.this);
                 panel.setText("renderer stopped " + android.os.Process.myPid());
                 setContentView(panel);
+                panel.post(() -> {
+                    if (panel.isAttachedToWindow())
+                        Log.i("StorageProbe", "fallback " + android.os.Process.myPid());
+                });
                 return true;
             }
         });

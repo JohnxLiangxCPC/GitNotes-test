@@ -6,7 +6,7 @@ import re
 import secrets
 import subprocess
 import sys
-from time import sleep
+from time import monotonic, sleep
 import xml.etree.ElementTree as ET
 from zipfile import ZIP_STORED, ZipFile
 
@@ -72,22 +72,41 @@ def hierarchy():
 
 
 def check_fallback(package, pid, expected):
-    for _ in range(10):
+    deadline = monotonic() + 30
+    read_tree = saw_package = False
+    while True:
+        alive = adb("shell", "pidof", package, check=False).stdout.strip() == pid.encode()
+        logs = shell("logcat", "-d", "-v", "raw", "-s", "StorageProbe:I").splitlines()
+        terminated, attached = (logs.count(label + pid) for label in ("terminated ", "fallback "))
+        assert terminated <= 1 and attached <= 1
+        if not alive or monotonic() >= deadline:
+            windows = shell("dumpsys", "window", "displays").splitlines()
+            focus = next((s for s in windows if "mCurrentFocus=" in s), "")
+            focused = (" " + package + "/") in focus
+            anr = "Application Not Responding" in focus
+            raise RuntimeError(f"Missing native fallback: {alive=} {terminated=} {attached=} "
+                               f"{read_tree=} {saw_package=} {focused=} {anr=}")
+        # Do not start UI automation between termination and the native callback.
+        if not (terminated and attached):
+            sleep(.25)
+            continue
         tree = hierarchy()
         if tree is None:
             continue
+        read_tree = True
         nodes = [n for n in tree.iter("node") if n.get("package") == package]
+        saw_package |= bool(nodes)
         if not any(n.get("class") == "android.widget.TextView" and n.get("text") == "renderer stopped " + pid
                    and n.get("enabled") == "true" for n in nodes):
             continue
         assert not any(n.get("class") == "android.webkit.WebView" for n in nodes)
         assert shell("pidof", package) == pid
         logs = shell("logcat", "-d", "-v", "raw", "-s", "StorageProbe:I").splitlines()
-        assert logs.count("terminated " + pid) == 1
+        for label in ("terminated ", "fallback "):
+            assert logs.count(label + pid) == 1
         assert [s.split(" ", 2)[2] for s in logs if s.startswith(pid + " ")] == [expected]
         print("PASS renderer stopped mid-write, host survived", package, pid, flush=True)
         return
-    raise RuntimeError("Missing native fallback")
 
 
 def select(package, filename, expected, internal=False):
