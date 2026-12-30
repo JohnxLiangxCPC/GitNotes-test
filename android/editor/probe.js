@@ -124,7 +124,8 @@ async function editIme(mode) {
   await until(() => saves === 1);
   const base = await readOnlyDraft();
   if (base.text !== initial + "a" || source() !== base.text) return report("failed-first-edit");
-  const replace = mode === "ime-stop" || mode === "ime-cancel" || mode === "ime-home";
+  const replace = mode === "ime-stop" || mode === "ime-cancel" ||
+    mode === "ime-home" || mode === "ime-resume-cancel";
   if (replace) {
     view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
     // Wait until the selection has reached the editable DOM before the
@@ -152,7 +153,7 @@ async function editIme(mode) {
     report("held-" + stage);
   }
   if (mode === "ime-stop") return; // The controller kills this process with the candidate active.
-  if (mode === "ime-home") {
+  if (mode === "ime-home" || mode === "ime-resume-cancel") {
     await until(() => document.hidden);
     let resumed = false;
     document.addEventListener("visibilitychange", () => { resumed = true; }, { once: true });
@@ -168,7 +169,17 @@ async function editIme(mode) {
         held.draft.id !== base.draft.id || held.draft.revision !== base.draft.revision)
       return report("failed-hidden-revision");
     report("held-hidden");
-    return;
+    if (mode === "ime-home") return;
+    await until(() => resumed && !document.hidden && document.hasFocus() && view.hasFocus);
+    // Let the foreground debounce expire before cancelling the same candidate.
+    await new Promise((resolve) => setTimeout(resolve, 950));
+    if (document.hidden || !document.hasFocus() || !view.hasFocus || ends || starts !== 1 ||
+        !view.compositionStarted || source() !== prefix + "你" || await tracker.flush())
+      return report("failed-resumed-composition");
+    const current = await readOnlyDraft();
+    if (saves !== 1 || current.text !== base.text || current.draft.id !== base.draft.id ||
+        current.draft.revision !== base.draft.revision) return report("failed-resumed-revision");
+    report("resumed-candidate");
   }
   if (mode === "ime-focus") {
     await until(() => window.nativeBlur);
@@ -188,7 +199,7 @@ async function editIme(mode) {
     // Android may finish composition on its own when focus changes.
     report(ends ? "already-ended" : "finish-composition");
   }
-  if (mode === "ime-cancel") {
+  if (mode === "ime-cancel" || mode === "ime-resume-cancel") {
     await until(() => ends === 1 && !view.compositionStarted && source() === base.text);
     if (!await tracker.flush()) throw Error();
     const restored = await readOnlyDraft();
@@ -562,6 +573,7 @@ async function run() {
     case "#clipboard": return editClipboard();
     case "#ime":
     case "#ime-focus":
+    case "#ime-resume-cancel":
     case "#ime-home":
     case "#ime-cancel":
     case "#ime-stop": return editIme(location.hash.slice(1));

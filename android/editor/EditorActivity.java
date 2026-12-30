@@ -31,7 +31,8 @@ public final class EditorActivity extends Activity {
             case "fixture:saved-1": text = "ni"; break;
             case "fixture:held-phonetic": text = "你"; break;
             case "fixture:held-candidate":
-                if ("ime-stop".equals(mode) || "ime-home".equals(mode)) return;
+                if ("ime-stop".equals(mode) || "ime-home".equals(mode)
+                        || "ime-resume-cancel".equals(mode)) return;
                 if ("ime-focus".equals(mode)) {
                     interruptedView = view;
                     dialog = new AlertDialog.Builder(this).setMessage("Pause input").create();
@@ -52,6 +53,10 @@ public final class EditorActivity extends Activity {
                 return;
             case "fixture:finish-composition":
                 text = null;
+                break;
+            case "fixture:resumed-candidate":
+                if (!"ime-resume-cancel".equals(mode)) return;
+                text = "";
                 break;
             default: return;
         }
@@ -105,7 +110,7 @@ public final class EditorActivity extends Activity {
         String scenario = getIntent().getStringExtra("ime");
         boolean ime = "ime".equals(scenario) || "ime-cancel".equals(scenario)
                 || "ime-stop".equals(scenario) || "ime-focus".equals(scenario)
-                || "ime-home".equals(scenario);
+                || "ime-home".equals(scenario) || "ime-resume-cancel".equals(scenario);
         WebView web = new WebView(this) {
             @Override
             public InputConnection onCreateInputConnection(EditorInfo info) {

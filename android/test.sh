@@ -66,3 +66,4 @@ done
 export EDITOR_CI_FOCUS=1
 python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario ime-focus
 python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario ime-home
+python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario ime-resume-cancel

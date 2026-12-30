@@ -11,7 +11,7 @@ from zipfile import ZipFile
 PACKAGE = "dev.gitnotes.test.editor"
 EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
 IME_FINISH = {"ime": "saved-2", "ime-focus": "saved-2",
-              "ime-home": "held-hidden",
+              "ime-home": "held-hidden", "ime-resume-cancel": "restored-selection",
               "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
 SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
 
@@ -106,11 +106,13 @@ def verify_events(events, scenario="background"):
     expected = ["ready", "edited-1", "saved-1", "edited-2"]
     if scenario in IME_FINISH:
         expected = ["ready"]
-        if scenario in ("ime-cancel", "ime-stop", "ime-home"):
+        if scenario in ("ime-cancel", "ime-stop", "ime-home", "ime-resume-cancel"):
             expected.append("selected")
         expected.extend(["saved-1", "held-phonetic", "held-candidate"])
         if scenario == "ime-home":
             expected.append("hidden")
+        if scenario == "ime-resume-cancel":
+            expected.extend(["hidden", "held-hidden", "resumed-candidate"])
         if scenario == "ime-focus":
             dom = "dom-blurred" if "dom-blurred" in events else "dom-retained"
             expected.extend(["window-blurred", dom, "window-refocused"])
@@ -142,7 +144,8 @@ def recovery_events(scenario):
         return [receipt(EXPECTED.removesuffix(b"b") + "你".encode())]
     if scenario in ("merge", "merge-stall"):
         return ["scope-rejected", "previewed", "cancelled", "loaded-and-retained", RECEIPT]
-    return [PREVIOUS if scenario in ("quota-close", "ime-stop", "ime-cancel", "ime-home") else RECEIPT]
+    prior = ("quota-close", "ime-stop", "ime-cancel", "ime-home", "ime-resume-cancel")
+    return [PREVIOUS if scenario in prior else RECEIPT]
 
 
 def exercise(adb, apk, scenario="background"):
@@ -174,10 +177,17 @@ def exercise(adb, apk, scenario="background"):
         adb("shell", "input", "keyevent", "KEYCODE_A")
         wait_for(adb, pid, "saved-1")
         await_focus(adb, pid)
-        if scenario == "ime-home":
+        if scenario in ("ime-home", "ime-resume-cancel"):
             verify_events(wait_for(adb, pid, "held-candidate"), "ime-stop")
             await_focus(adb, pid)
             adb("shell", "input", "keyevent", "KEYCODE_HOME")
+            if scenario == "ime-resume-cancel":
+                verify_events(wait_for(adb, pid, "held-hidden"), "ime-home")
+                require(adb("shell", "pidof", PACKAGE) == pid, "background process")
+                status = adb("shell", "am", "start", "-W", "--activity-single-top",
+                             "-n", PACKAGE + "/.EditorActivity")
+                require("Status: ok" in status.splitlines(), "resume activity")
+                await_focus(adb, pid)
         if scenario in IME_FINISH:
             events = wait_for(adb, pid, IME_FINISH[scenario])
             require(adb("shell", "pidof", PACKAGE) == pid, "original process before stop")
