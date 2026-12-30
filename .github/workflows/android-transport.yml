@@ -1,7 +1,7 @@
-name: Android Git transport switch
+name: Android Forgejo transport switch
 on:
   push:
-    branches: [android-gitea-switch]
+    branches: [android-forgejo-switch]
 permissions:
   contents: read
 
@@ -42,4 +42,5 @@ jobs:
       - name: Check one working tree and independent peer
         env:
           GITEA_SWITCH: "1"
+          FIXTURE_FORGE: forgejo
         run: bash android/test.sh 36

@@ -25,6 +25,8 @@ SWITCH = sys.argv[1:] == ["--android-switch"]
 SSH = SWITCH or sys.argv[1:] == ["--ssh"]
 SEED_ONLY = sys.argv[1:] == ["--seed-only"]
 WINDOWS = sys.platform == "win32"
+FORGEJO = os.environ.get("FIXTURE_FORGE") == "forgejo"
+SERVER = "Forgejo" if FORGEJO else "Gitea"
 BIN = Path(__file__).resolve().parent / "target/debug" / ("fixture-https.exe" if WINDOWS else "fixture-https")
 if os.environ.get("FIXTURE_SIMULATOR"):
     BIN = Path(os.environ["FIXTURE_BINARY"]).resolve(strict=True)
@@ -39,8 +41,13 @@ RELEASE = {
 
 def download():
     platform, expected = RELEASE[sys.platform]
-    path = Path("gitea.exe" if WINDOWS else "gitea").absolute()
-    url = f"https://github.com/go-gitea/gitea/releases/download/v1.24.6/gitea-1.24.6-{platform}"
+    path = Path(SERVER.lower() + (".exe" if WINDOWS else "")).absolute()
+    if FORGEJO:
+        assert sys.platform == "linux"
+        url = "https://codeberg.org/forgejo/forgejo/releases/download/v13.0.3/forgejo-13.0.3-linux-amd64"
+        expected = "8d8a1d99da5932ad30db83065f71b8f06d939a398b3d03f1c725317f523dd5f0"
+    else:
+        url = f"https://github.com/go-gitea/gitea/releases/download/v1.24.6/gitea-1.24.6-{platform}"
     digest = hashlib.sha256()
     with urllib.request.urlopen(url, timeout=180) as response, path.open("wb") as output:
         while data := response.read(1024 * 1024):
@@ -49,7 +56,7 @@ def download():
     if digest.hexdigest() != expected:
         raise RuntimeError("Unexpected release digest")
     path.chmod(0o700)
-    print("PASS Gitea release checksum", flush=True)
+    print("PASS", SERVER, "release checksum", digest.hexdigest(), flush=True)
     return path
 
 
@@ -306,21 +313,24 @@ MODE = console
                   "--password", password, "--email", "fixture@example.org", "--must-change-password=false"]]:
         result = subprocess.run([exe, *args, *opt], capture_output=True, timeout=60)
         if result.returncode:
-            raise RuntimeError("Gitea setup failed at " + args[0])
+            raise RuntimeError(SERVER + " setup failed at " + args[0])
     proc = subprocess.Popen([exe, "web", *opt], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + (120 if os.environ.get("FIXTURE_SIMULATOR") else 20)
         while time.monotonic() < deadline:
             if proc.poll() is not None:
-                raise RuntimeError("Gitea stopped")
+                raise RuntimeError(SERVER + " stopped")
             try:
                 with urllib.request.urlopen(base + "/api/v1/version", context=context, timeout=2) as response:
-                    print("Gitea", json.load(response)["version"], flush=True)
+                    version = json.load(response)["version"]
+                    if FORGEJO:
+                        assert version == "13.0.3+gitea-1.22.0"
+                    print(SERVER, version, flush=True)
                 break
             except OSError:
                 time.sleep(0.2)
         else:
-            raise RuntimeError("Gitea readiness timed out")
+            raise RuntimeError(SERVER + " readiness timed out")
         exercise(base, context, password, ssh_port)
     finally:
         proc.terminate()
