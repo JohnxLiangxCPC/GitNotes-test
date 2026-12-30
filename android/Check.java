@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.webkit.WebView;
 import android.webkit.WebChromeClient;
 import android.webkit.ConsoleMessage;
@@ -22,6 +23,8 @@ import java.util.zip.ZipOutputStream;
 public final class Check extends Activity {
     static { System.loadLibrary("identity"); }
     private static native boolean checkLocks(int reader, int writer, int other);
+    private static native boolean lockReader(int reader, int peer, int writer);
+    private static final String STORAGE = "com.android.externalstorage.documents";
 
     // Both apps use the same Java class name. Authorities must remain private
     // and unique across installations or Android rejects the second APK.
@@ -106,6 +109,9 @@ public final class Check extends Activity {
         if (!"com.android.documentsui".equals(documents) && !"com.google.android.documentsui".equals(documents))
             throw new IllegalArgumentException("Expected system picker");
         picker.setPackage(documents).addCategory(Intent.CATEGORY_OPENABLE);
+        if (getIntent().getBooleanExtra("internal", false))
+            picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                    DocumentsContract.buildDocumentUri(STORAGE, "primary:Documents"));
         startActivityForResult(picker, "open".equals(action) ? 1 : 2);
     }
 
@@ -128,16 +134,9 @@ public final class Check extends Activity {
             if (result != RESULT_OK || !"content".equals(uri.getScheme())) throw new IllegalStateException();
             Path root = getFilesDir().toPath();
             if (request == 2) {
-                if (!"com.android.providers.downloads.documents".equals(uri.getAuthority()))
-                    throw new IllegalStateException("Expected local Downloads");
-                try (ParcelFileDescriptor reader = getContentResolver().openFileDescriptor(uri, "r");
-                     ParcelFileDescriptor writer = getContentResolver().openFileDescriptor(uri, "rw");
-                     ParcelFileDescriptor other = getContentResolver().openFileDescriptor(uri, "rw")) {
-                    if (!checkLocks(reader.getFd(), writer.getFd(), other.getFd())) {
-                        showResult("lock-failed");
-                        return;
-                    }
-                }
+                boolean internal = getIntent().getBooleanExtra("internal", false);
+                String provider = internal ? STORAGE : "com.android.providers.downloads.documents";
+                if (!provider.equals(uri.getAuthority())) throw new IllegalStateException("Wrong provider");
                 byte[] note = Files.readAllBytes(root.resolve("離線 筆記.md"));
                 CRC32 crc = new CRC32();
                 crc.update(note);
@@ -145,12 +144,24 @@ public final class Check extends Activity {
                 item.setMethod(ZipEntry.STORED);
                 item.setSize(note.length);
                 item.setCrc(crc.getValue());
-                try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "rw")) {
-                    if (fd.getStatSize() != 0) throw new IllegalStateException("Occupied");
+                try (ParcelFileDescriptor reader = getContentResolver().openFileDescriptor(uri, "r");
+                     ParcelFileDescriptor peer = getContentResolver().openFileDescriptor(uri, internal ? "r" : "rw");
+                     ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "rw")) {
+                    boolean held = internal ? lockReader(reader.getFd(), peer.getFd(), fd.getFd())
+                                            : checkLocks(reader.getFd(), fd.getFd(), peer.getFd());
+                    if (!held) {
+                        showResult("lock-failed");
+                        return;
+                    }
+                    if (reader.getStatSize() != 0 || fd.getStatSize() != 0)
+                        throw new IllegalStateException("Occupied");
                     try (ZipOutputStream out = new ZipOutputStream(new ParcelFileDescriptor.AutoCloseOutputStream(fd))) {
                         out.putNextEntry(item);
                         out.write(note);
                         out.closeEntry();
+                        out.finish();
+                        out.flush();
+                        fd.getFileDescriptor().sync();
                     }
                 }
                 showResult("saved");

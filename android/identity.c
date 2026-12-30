@@ -51,6 +51,31 @@ JNIEXPORT jboolean JNICALL Java_dev_example_probe_Check_checkLocks(
     __android_log_print(ANDROID_LOG_INFO, "RetentionCheck",
                         "locks %d %s same=%d,%d flock=%d,%d ofd=%d,%d,%d",
                         getpid(), ABI, read_same, write_same, rf, wf, first, conflict, retry);
-    return write_same && rf >= 0 && wf >= 0 && !first
-        && (conflict == EAGAIN || conflict == EACCES) && !retry;
+    // Reacquire for the actual ZIP and keep the descriptor open until synced.
+    return read_same && write_same && rf == ENOSYS && wf == ENOSYS && !first
+        && (conflict == EAGAIN || conflict == EACCES) && !retry && !ofd(writer, F_WRLCK);
+}
+
+// In system Documents the two independent readers can support flock even
+// where the writable descriptor is a different view of the same document.
+JNIEXPORT jboolean JNICALL Java_dev_example_probe_Check_lockReader(
+        JNIEnv *env, jclass cls, jint reader, jint peer, jint writer) {
+    struct stat r, p, w;
+    if (fstat(reader, &r) || fstat(peer, &p) || fstat(writer, &w)
+        || !S_ISREG(r.st_mode) || !S_ISREG(p.st_mode) || !S_ISREG(w.st_mode)
+        || r.st_dev != p.st_dev || r.st_ino != p.st_ino
+        || r.st_size || p.st_size || w.st_size) return JNI_FALSE;
+    int wf = try_flock(writer);
+    int first = flock(reader, LOCK_EX | LOCK_NB) ? errno : 0;
+    int conflict = -1, retry = -1;
+    if (!first) {
+        conflict = try_flock(peer);
+        if (flock(reader, LOCK_UN)) return JNI_FALSE;
+        retry = try_flock(peer);
+    }
+    __android_log_print(ANDROID_LOG_INFO, "RetentionCheck",
+                        "locks %d %s writer=%d reader=%d,%d,%d",
+                        getpid(), ABI, wf, first, conflict, retry);
+    return wf == ENOSYS && !first && conflict == EWOULDBLOCK && !retry
+        && !flock(reader, LOCK_EX | LOCK_NB);
 }

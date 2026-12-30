@@ -90,11 +90,13 @@ def check_fallback(package, pid, expected):
     raise RuntimeError("Missing native fallback")
 
 
-def select(package, filename, expected):
-    save = expected == "saved"
+def select(package, filename, expected, internal=False):
+    save = expected in ("saved", "lock-failed")
     operation = secrets.token_hex(8)
     args = ["-n", package + activity, "--es", "picker", filename if save else "open",
             "--es", "operation", operation, "--es", "documents", documents]
+    if internal:
+        args.extend(["--ez", "internal", "true"])
     assert "Status: ok" in shell("am", "start", "-W", *args)
     pid = shell("pidof", package)
     assert pid.isdecimal() and pid not in pids
@@ -118,8 +120,11 @@ def select(package, filename, expected):
             if save:
                 logs = shell("logcat", "-d", "-v", "raw", "-s", "RetentionCheck:I")
                 checks = [line for line in logs.splitlines() if line.startswith("locks " + current + " ")]
-                print("Downloads", checks, flush=True)
+                print("Documents" if internal else "Downloads", checks, flush=True)
                 assert len(checks) == 1 and checks[0].split()[2] == expected_abi(package)
+                if expected == "lock-failed":
+                    assert not internal and package == primary and abi == "arm64-v8a"
+                    assert checks == [f"locks {current} arm64-v8a same=1,1 flock=38,38 ofd=38,-1,-1"]
             assert sent and result == [f"picker {operation} {expected}"], result
             assert shell("ps", "-o", "UID", "-p", current).split() == ["UID", str(owners_by_package[package][0])]
             pids.add(current)
@@ -169,11 +174,11 @@ def expected_abi(package):
     return "x86_64" if package == control else abi
 
 
-def save_zip(package):
+def save_zip(package, internal=False):
     filename = "p" + secrets.token_hex(4) + ".zip"
-    path = "/sdcard/Download/" + filename
+    path = ("/sdcard/Documents/" if internal else "/sdcard/Download/") + filename
     assert shell("test", "!", "-e", path) == ""
-    select(package, filename, "saved")
+    select(package, filename, "saved", internal)
     archive = adb("exec-out", "cat", path).stdout
     with ZipFile(BytesIO(archive)) as z:
         assert z.namelist() == ["日記.md"] and z.getinfo("日記.md").compress_type == ZIP_STORED
@@ -307,14 +312,28 @@ for name, reason in [("parallel", None), ("parallel-wrong", "INSTALL_FAILED_UPDA
     else:
         observe(secondary, name, reason)
     if name == "parallel":
-        filename, path, archive = save_zip(primary)
-        select(secondary, filename, "cancelled")
+        internal = abi == "arm64-v8a"
+        if internal:
+            # Verify the precise unsupported case on this translated image.
+            # Never count a refused export as the required successful ZIP.
+            refused = "p" + secrets.token_hex(4) + ".zip"
+            empty = "/sdcard/Download/" + refused
+            assert shell("test", "!", "-e", empty) == ""
+            select(primary, refused, "lock-failed")
+            assert shell("stat", "-c", "%s", empty) == "0"
+            assert adb("exec-out", "cat", empty).stdout == b""
+            observe(primary, None)
+        filename, path, archive = save_zip(primary, internal)
+        select(secondary, filename, "cancelled", internal)
         observe(secondary, None)
-        select(secondary, filename, "copied")
+        select(secondary, filename, "copied", internal)
         copied = sha256(archive).hexdigest()
     observe(primary, None)
     observe(secondary, None)
     assert adb("exec-out", "cat", path).stdout == archive
+    if internal:
+        assert shell("stat", "-c", "%s", empty) == "0"
+        assert adb("exec-out", "cat", empty).stdout == b""
     print("PASS private ZIP after grant expiry, unchanged export after", name, flush=True)
     print("PASS isolated private files and WebView drafts after", name, flush=True)
 # A separate installation starts at 1001 and shares the primary test signer.
