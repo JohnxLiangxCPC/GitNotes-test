@@ -7,7 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
-def verify_manifest(manifest, policy_sha256, identity, namespace):
+def verify_manifest(manifest, policy_sha256, identity, namespace, *, manifest_sha256):
     payload = manifest.read_bytes()
     policy = manifest.with_suffix(".signers").read_bytes()
     if sha256(policy).hexdigest() != policy_sha256:
@@ -23,6 +23,10 @@ def verify_manifest(manifest, policy_sha256, identity, namespace):
         )
     if result.returncode:
         raise ValueError("Invalid signature or unsupported OpenSSH verifier")
+    # A previous release can have a valid signature from the same signer.
+    # Compare the exact bytes given to OpenSSH with this verifier's release.
+    if sha256(payload).hexdigest() != manifest_sha256:
+        raise ValueError("Signed manifest does not match this release")
     hashes = {}
     for line in payload.decode("ascii").splitlines():
         match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9][A-Za-z0-9._-]*)", line)

@@ -109,13 +109,30 @@ class DownloadTests(unittest.TestCase):
         self.row = sha256(data).hexdigest().encode() + b"  Example-1.zip\n"
 
     def sign(self, data, namespace="test-downloads"):
+        self.release_digest = sha256(data).hexdigest()
         self.manifest.write_bytes(data)
         result = subprocess.run(["ssh-keygen", "-Y", "sign", "-f", self.key, "-n", namespace],
                                 input=data, check=True, capture_output=True, timeout=15)
         self.signature.write_bytes(result.stdout)
 
     def verify(self, identity="fixture"):
-        return verify_manifest(self.manifest, self.pin, identity, "test-downloads")
+        return verify_manifest(self.manifest, self.pin, identity, "test-downloads",
+                               manifest_sha256=self.release_digest)
+
+    def test_previous_signed_manifest_does_not_match_current_release(self):
+        self.sign(self.row)
+        previous = self.signature.read_bytes()
+        verify_download(self.file, self.verify())
+
+        current = self.row.replace(b"Example-1.zip", b"Example-2.zip")
+        self.sign(current)
+        self.assertIn("Example-2.zip", self.verify())
+
+        # Restore the complete older pair, keeping the current trusted digest.
+        self.manifest.write_bytes(self.row)
+        self.signature.write_bytes(previous)
+        with self.assertRaisesRegex(ValueError, "does not match this release"):
+            self.verify()
 
     def test_signed_bytes_and_filename(self):
         self.sign(self.row)
