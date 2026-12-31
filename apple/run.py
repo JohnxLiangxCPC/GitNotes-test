@@ -229,7 +229,7 @@ def installed(device, identifier, app):
         # each original command. Repeating a timed-out launch can replay edits.
         sim("install", udid, str(app), timeout=420)
         print("Simulator installed", device, flush=True)
-        data = Path(sim("get_app_container", udid, identifier, "data"))
+        data = Path(sim("get_app_container", udid, identifier, "data", timeout=300))
         require(data.is_absolute() and data.is_dir(), "Missing installed app data")
         yield udid, data / "Documents"
     finally:
@@ -288,7 +288,10 @@ def run(device, source, merge_stall=False, clipboard=False, transport=False, mar
                 with launch(udid, identifier, binary, mode, nonce, first=number == 1) as pid:
                     require(pid not in pids, "Expected a fresh app process")
                     pids.add(pid)
-                    deadline = monotonic() + 80
+                    # A newly booted simulator can start the app well before
+                    # its first WebKit process can send a page checkpoint.
+                    cold = bool(udid and number == 1)
+                    deadline = monotonic() + (300 if cold else 80)
                     data = None
                     while monotonic() < deadline:
                         if path.exists():
@@ -297,6 +300,9 @@ def run(device, source, merge_stall=False, clipboard=False, transport=False, mar
                                 events = ["unavailable"]
                             if verify(data, pid, mode, [device] + events):
                                 break
+                            if cold and len(data["events"]) > 1:
+                                cold = False
+                                deadline = monotonic() + 80
                         sleep(0.15)
                     else:
                         raise RuntimeError("Timeout at {}: {}".format(mode, data))
