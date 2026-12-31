@@ -19,7 +19,13 @@ source.innerHTML = "<article>" + "<div><button>Test</button><span> note.md</span
 let panel, expected, rounds = 0, inputs = 0, insertions = 0;
 let probe, undos = 0, detachedDepth;
 const read = field => field.isContentEditable ? field.textContent : field.value;
+let freshEdit;
 document.addEventListener("input", event => {
+  if (freshEdit) {
+    const valid = event.isTrusted && event.target === freshEdit.field && event.target === document.activeElement;
+    freshEdit.seen.push(valid ? event.inputType : "invalid");
+    return;
+  }
   if (probe) {
     if (!panel || !event.isTrusted || event.inputType !== "historyUndo" ||
         event.target !== expected || event.target.value) undos = NaN;
@@ -80,6 +86,62 @@ function openPanel() {
   const fields = panel.querySelectorAll("input");
   if (!panel.offsetHeight || fields.length !== 3) throw Error("Missing controls");
   return fields;
+}
+
+function protectHiddenField(event) {
+  if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return;
+  const field = event.target;
+  if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+      field !== document.activeElement && !field.getClientRects().length)
+    event.preventDefault();
+}
+
+// Verify a new edit after exhausting undo, without reloading the page.
+function editAfterUndo(hadHistory) {
+  if (!probe || probe.value !== "unchanged" || document.queryCommandEnabled("undo") ||
+      document.queryCommandEnabled("redo") !== hadHistory)
+    throw Error("Unexpected history before the new edit");
+  const field = document.createElement("input");
+  field.value = "new";
+  document.body.append(field);
+  field.focus();
+  field.setSelectionRange(3, 3);
+  freshEdit = {field, seen: []};
+  const {seen} = freshEdit;
+  function step(command, input, value, undo, redo) {
+    if (!document.execCommand(command, false, command === "insertText" ? "!" : null) ||
+        seen.length !== 1 || seen.pop() !== input || document.activeElement !== field ||
+        field.value !== value || field.selectionStart !== value.length ||
+        field.selectionEnd !== value.length || probe.value !== "unchanged" ||
+        document.queryCommandEnabled("undo") !== undo ||
+        (redo !== null && document.queryCommandEnabled("redo") !== redo) ||
+        panel && [...panel.querySelectorAll("input")].some(item => item.value))
+      throw Error("Unexpected result after " + command);
+  }
+  // Install the guard only after measuring the unmodified native undo stack.
+  document.addEventListener("beforeinput", protectHiddenField, true);
+  step("insertText", "insertText", "new!", true, null);
+  const retained = document.queryCommandEnabled("redo");
+  if (retained && !hadHistory) throw Error("Unexpected redo on empty history");
+  step("undo", "historyUndo", "new", false, true);
+  step("redo", "historyRedo", "new!", true, retained);
+  if (retained) {
+    const prior = [];
+    const record = event => prior.push(event);
+    document.addEventListener("beforeinput", record, true);
+    const accepted = document.execCommand("redo");
+    document.removeEventListener("beforeinput", record, true);
+    const old = panel?.querySelector("input");
+    if (old ? prior.length !== 1 || !prior[0].isTrusted || !prior[0].defaultPrevented ||
+        prior[0].target !== old || prior[0].inputType !== "historyRedo" : !accepted || prior.length !== 0)
+      throw Error("Unexpected redo target or cancellation");
+    if (seen.length || document.activeElement !== field || field.value !== "new!" ||
+        field.selectionStart !== 4 || field.selectionEnd !== 4 || probe.value !== "unchanged" ||
+        panel && [...panel.querySelectorAll("input")].some(item => item.value))
+      throw Error("A previous edit affected the active form");
+  }
+  freshEdit = null;
+  return !hadHistory ? "empty" : !retained ? "cleared" : panel ? "blocked" : "detached";
 }
 
 function focusField(field) {

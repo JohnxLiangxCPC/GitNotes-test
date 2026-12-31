@@ -42,6 +42,8 @@ def host(mode):
         request = sys.stdin.readline()
         if request == "history\n" and index == ROUNDS:
             view.evaluate_javascript("undoBatch()", -1, None, None, None, history)
+        elif request == "edit\n" and index == ROUNDS:
+            view.evaluate_javascript("editAfterUndo(undos > 0)", -1, None, None, None, history)
         elif request != "next\n":
             Gtk.main_quit()
         else:
@@ -51,8 +53,11 @@ def host(mode):
     def history(webview, result, *_):
         try:
             total = webview.evaluate_javascript_finish(result)
-            count, focus = json.loads(total.to_string())
-            print("undo", count, focus, flush=True)
+            if total.to_string() in ("blocked", "cleared", "empty", "detached"):
+                print(total.to_string(), flush=True)
+            else:
+                count, focus = json.loads(total.to_string())
+                print("undo", count, focus, flush=True)
             GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, resume)
         except Exception:
             Gtk.main_quit()
@@ -183,6 +188,16 @@ def exercise(mode):
             if mode in DETACHED and focus != "probe":
                 raise RuntimeError("Removed content took focus")
         sample("after_undo")
+        sleep(15)
+        sample("idle_with_redo")
+        print("edit", file=app.stdin, flush=True)
+        outcome = receive().strip()
+        target = "detached" if mode in DETACHED else "blocked"
+        if outcome not in (("cleared", target) if depth else ("empty",)):
+            raise RuntimeError("Incorrect prior redo disposition")
+        sleep(15)
+        sample("idle_after_edit")
+        print("PASS new edit, undo, redo and unchanged fields, older redo", outcome, flush=True)
         print("PASS", mode, "undo steps", total, "focus", focus, "probe unchanged", flush=True)
         print("PASS", mode, ROUNDS, inputs, flush=True)
     finally:
