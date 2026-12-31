@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parent
+LARGE_SIZES = (100_000, 1_000_000, 10_000_000)
 TEXT = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
 EDIT = ["ready", "edited-1", "saved-1", "edited-2"]
 DENIED = EDIT + ["body-queued", "quota-denied", "storage-failed", "rollback-verified", "retry-ready"]
@@ -57,6 +58,18 @@ def transport_plan():
         ("clipboard", ["ready", "selected", "saved-1", "cut", "undone", "redone", "distinct-formats", "pasted"]),
         ("recover", [receipt(body)]),
     ]
+
+
+def large_plan():
+    row = "## 中文 e\u0301  \r\n\r\n- one\r\n  - two\r\n\r\n| a | b |\r\n|---|---|\r\n| 1 | 2 |\r\n\r\n".encode()
+    bom = "\ufeff".encode()
+    plan = []
+    for size in LARGE_SIZES:
+        count, pad = divmod(size - len(bom + b"\r\nend\t  "), len(row))
+        changed = bom + row * count + b"x" * pad + "\r\n新增📝\t  ".encode()
+        plan.append((f"large-{size}", ["opened", "scrolled", "saved-large"]))
+        plan.append(("recover", [receipt(changed)]))
+    return plan
 
 
 def field_plan():
@@ -168,6 +181,9 @@ run().catch((error) => {
     for mode, _ in field_plan():
         js = js.replace(entry, f'    case "#{mode}": return fieldInput("{mode}");\n' + entry)
     js += "\n" + (ROOT / "fields.js").read_text()
+    for size in LARGE_SIZES:
+        js = js.replace(entry, f'    case "#large-{size}": return editLarge({size});\n' + entry)
+    js += "\n" + (ROOT / "large.js").read_text()
     (dest / "probe.js").write_text(js)
     for name in ("editor.js", "probe.js", "driver.js"):
         print(name, sha256((dest / name).read_bytes()).hexdigest(), flush=True)
@@ -263,7 +279,7 @@ def verify(data, pid, mode, expected):
     return events == expected
 
 
-def run(device, source, merge_stall=False, clipboard=False, transport=False, marked=False, fields=False):
+def run(device, source, merge_stall=False, clipboard=False, transport=False, marked=False, fields=False, large=False):
     identifier = "dev.gitnotes.test.wkview.a" + token_hex(8)
     with TemporaryDirectory() as tmp:
         app, binary = build(Path(tmp), source.resolve(), device, identifier, transport)
@@ -278,8 +294,8 @@ def run(device, source, merge_stall=False, clipboard=False, transport=False, mar
             if transport:
                 print("Transport control: composed plain text and separate decomposed marker", flush=True)
                 plan = transport_plan()
-            if fields:
-                plan = field_plan()
+            if fields or large:
+                plan = (field_plan() if fields else []) + (large_plan() if large else [])
             for number, (mode, events) in enumerate(plan, 1):
                 nonce = token_hex(12)
                 path = directory / ("events-" + nonce + ".json")
@@ -314,6 +330,7 @@ if __name__ == "__main__":
                         help="Require distinct native clipboard representations and reopen the plain text")
     parser.add_argument("--marked", action="store_true", help="Drive native marked text then reopen the draft")
     parser.add_argument("--fields", action="store_true", help="Exercise field actions during native composition")
+    parser.add_argument("--large", action="store_true", help="Edit, terminate and recover large Markdown drafts")
     args = parser.parse_args()
     if args.marked and (args.disposable_clipboard or args.merge_stall):
         parser.error("Run marked input separately")
@@ -321,7 +338,7 @@ if __name__ == "__main__":
         parser.error("The control requires --disposable-clipboard")
     if args.disposable_clipboard and args.merge_stall:
         parser.error("Use a separate profile for clipboard checks")
-    if args.fields and (args.marked or args.disposable_clipboard or args.merge_stall or args.transport_control):
-        parser.error("Run field actions separately")
+    if (args.fields or args.large) and (args.marked or args.disposable_clipboard or args.merge_stall or args.transport_control):
+        parser.error("Run field and large draft checks separately from the other scenarios")
     run(args.device, args.assets, args.merge_stall, args.disposable_clipboard, args.transport_control,
-        args.marked, args.fields)
+        args.marked, args.fields, args.large)

@@ -1,4 +1,4 @@
-name: Apple WKWebView form actions during composition
+name: Apple WKWebView form actions and large draft recovery
 on:
   push:
     branches: [apple-field-composition]
@@ -20,8 +20,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Activate a button while another field has marked text
+      - name: Exercise marked text and reopen large drafts after termination
         run: |
           sw_vers
           xcodebuild -version
-          python3 apple/run.py ${{ matrix.device }} android/editor --fields
+          python3 apple/run.py ${{ matrix.device }} android/editor --fields --large
