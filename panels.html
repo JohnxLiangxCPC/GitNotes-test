@@ -1,0 +1,118 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  section:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    font-size: 13px;
+  }
+  article, aside { display: contents }
+  input { font: inherit; border-radius: 3px; padding: 2px }
+  button { background: #ddd }
+</style>
+<body>
+<script>
+const source = document.createElement("section");
+source.hidden = true;
+source.innerHTML = "<article>" + "<div><button>Test</button><span> note.md</span></div>".repeat(40)
+  + "</article><aside>" + "<label>Name <input></label>".repeat(3) + "</aside>";
+let panel, expected, rounds = 0, inputs = 0, insertions = 0;
+document.addEventListener("input", event => {
+  if (!expected || event.inputType !== expected.type || !event.isTrusted ||
+      event.target !== expected.field || event.target !== document.activeElement ||
+      event.target.value !== expected.value ||
+      (event.inputType === "insertText" && event.data !== expected.data))
+    inputs = NaN;
+  else if (event.inputType === "insertText")
+    inputs++;
+  expected = null;
+});
+
+function insert(field, data) {
+  const value = field.value + data;
+  expected = {field, type: "insertText", value, data};
+  if (!document.execCommand("insertText", false, data) || expected || field.value !== value)
+    throw Error("Unexpected edit");
+}
+
+function openPanel() {
+  if (!panel) {
+    panel = source.cloneNode(true);
+    document.body.append(panel);
+  }
+  if (!panel.hidden || panel.offsetHeight || panel.querySelectorAll("button").length !== 40)
+    throw Error("Panel was not reset");
+  panel.hidden = false;
+  const fields = panel.querySelectorAll("input");
+  if (!panel.offsetHeight || fields.length !== 3) throw Error("Missing controls");
+  return fields;
+}
+
+function focusField(field) {
+  if (field.value) throw Error("Retained value");
+  field.focus();
+  if (document.activeElement !== field) throw Error("Focus failed");
+}
+
+function nextRound(mode) {
+  const fields = openPanel();
+  const values = Array.from(fields, (_, index) => "item" + index + "Round" + rounds);
+  insertions += mode === "keys" || mode === "chars" ? values.join("").length : 3;
+  if (mode === "keys") return typeRound(fields, values);
+  for (const [index, field] of fields.entries()) {
+    const value = values[index];
+    focusField(field);
+    if (mode === "chars") {
+      for (const char of value) insert(field, char);
+    } else {
+      insert(field, value);
+    }
+  }
+  return finishRound(fields);
+}
+
+function finishRound(fields) {
+  fields[2].blur();
+  for (const field of fields) field.value = "";
+  panel.hidden = true;
+  if (inputs !== insertions || document.activeElement !== document.body ||
+      panel.offsetHeight || [...fields].some(field => field.value))
+    throw Error("Unexpected input, focus or cleanup");
+  if (document.querySelectorAll("section").length !== 1)
+    throw Error("Unexpected panel count");
+  return ++rounds;
+}
+
+function typeRound(fields, values) {
+  let index = 0, offset = 0, code;
+  focusField(fields[index]);
+  function finish(ok) {
+    document.removeEventListener("keydown", onKey);
+    document.removeEventListener("keyup", onKey);
+    window.webkit.messageHandlers.checked.postMessage(ok ? finishRound(fields) : -1);
+  }
+  function onKey(event) {
+    const field = fields[index], value = values[index];
+    if (!event.isTrusted || event.target !== field || document.activeElement !== field)
+      return finish(false);
+    if (event.key === "Shift") return;
+    if (event.type === "keydown") {
+      if (code || expected || event.key !== value[offset]) return finish(false);
+      code = event.code;
+      expected = {field, type: "insertText", data: event.key,
+                  value: value.slice(0, offset + 1)};
+    } else {
+      if (!code || code !== event.code || expected || field.value !== value.slice(0, offset + 1))
+        return finish(false);
+      code = null;
+      if (++offset < value.length) return;
+      if (++index === fields.length) return finish(true);
+      offset = 0;
+      focusField(fields[index]);
+    }
+  }
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("keyup", onKey);
+  return 0;
+}
+</script>
