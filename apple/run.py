@@ -110,8 +110,10 @@ def assets(source, dest, transport=False, *, appkit=False):
     head = head.replace("{", "{ const restoreHistory = new Fe(); let finishCancellation;", 1)
     # Reuse the bundled view, text model, history field and input target.
     control = (ROOT / "history.js").read_text()
+    require("function ds(e, t, n) {\n\treturn gs(us(e.state), t, e, n);" in body,
+            "Expected the pinned runScopeHandlers implementation")
     editor.write_text(body[:start] + head +
-                      "{ const view = u, Text = C, historyField = nf, compositionTarget = t;\n" +
+                      "{ const view = u, Text = C, historyField = nf, compositionTarget = t, runScopeHandlers = ds;\n" +
                       control + "}\n" + body[tail:])
     js = (source / "probe.js").read_text()
     start = js.index("async function receipt(source) {")

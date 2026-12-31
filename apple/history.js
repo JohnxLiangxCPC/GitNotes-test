@@ -22,10 +22,30 @@ function matchesCandidate(
   );
 }
 let replacement;
+// Desktop WebKit can suppress the first key after compositionend to
+// avoid treating a candidate confirmation as Enter. Only retry a missed
+// Command-Z shortcut after the original text has been restored.
+function historyAfterCancel(event) {
+  if (
+    event.defaultPrevented ||
+    !event.cancelable ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    !event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.key.toLowerCase() !== "z" ||
+    view.compositionStarted ||
+    !view.hasFocus
+  )
+    return;
+  if (runScopeHandlers(view, event, "editor")) event.preventDefault();
+}
 const input = compositionTarget(view.contentDOM);
 input.addEventListener(
   "compositionstart",
   () => {
+    view.contentDOM.removeEventListener("keydown", historyAfterCancel);
     replacement =
       view.state.selection.ranges.length === 1 ? checkpoint() : undefined;
   },
@@ -87,12 +107,10 @@ input.addEventListener("compositionend", (event) => {
         userEvent: "input.type.compose",
       });
     }
+    if (!view.state.doc.eq(before.doc)) return;
+    view.contentDOM.addEventListener("keydown", historyAfterCancel, {once: true});
     const previous = before.history;
-    if (
-      view.state.field(historyField) === previous ||
-      !view.state.doc.eq(before.doc)
-    )
-      return;
+    if (view.state.field(historyField) === previous) return;
     view.dispatch({
       effects: restoreHistory.reconfigure(historyField.init(() => previous)),
     });
