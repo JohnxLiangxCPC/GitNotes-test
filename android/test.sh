@@ -66,9 +66,10 @@ for key in window_animation_scale transition_animation_scale animator_duration_s
   [[ "$("${device[@]}" shell settings get global "$key" | tr -d '\r')" = 0 ]]
 done
 export EDITOR_CI_FOCUS=1
-python3 editor/run.py --serial emulator-5580 "$assets/fixture.apk" --scenario ime-focus
 failed=0
-for scenario in ime-home ime-resume-cancel merge-ime-home field-actions wrapped; do
+# Each case verifies a fresh install. Keep reporting independent cases if one fails.
+for scenario in ime-focus ime-home ime-resume-cancel merge-ime-home field-actions wrapped \
+                large-100000 large-1000000 large-10000000; do
   python3 editor/run.py --serial emulator-5580 "$assets/fixture.apk" --scenario "$scenario" || failed=1
 done
 exit "$failed"

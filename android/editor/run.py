@@ -13,8 +13,9 @@ EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
 IME_FINISH = {"ime": "saved-2", "ime-focus": "saved-2",
               "ime-home": "held-hidden", "merge-ime-home": "held-hidden", "ime-resume-cancel": "restored-selection",
               "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
+LARGE = {f"large-{size}": size for size in (100_000, 1_000_000, 10_000_000)}
 SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall",
-             "clipboard", "field-actions", "wrapped", *IME_FINISH)
+             "clipboard", "field-actions", "wrapped", *IME_FINISH, *LARGE)
 
 
 def receipt(data):
@@ -143,6 +144,11 @@ def verify_events(events, scenario="background"):
 
 
 def recovery_events(scenario):
+    if scenario in LARGE:
+        row = "## 中文 e\u0301  \r\n\r\n- one\r\n  - two\r\n\r\n| a | b |\r\n|---|---|\r\n| 1 | 2 |\r\n\r\n".encode()
+        bom = "\ufeff".encode()
+        count, pad = divmod(LARGE[scenario] - len(bom + b"\r\nend\t  "), len(row))
+        return [receipt(bom + row * count + b"x" * pad + "\r\n新增📝\t  ".encode())]
     if scenario == "clipboard":
         return [receipt("\ufeff\t  \r\nenda# 測試 📝  \r\n\r\n中文 e\u0301".encode())]
     if scenario == "ime":
@@ -206,12 +212,14 @@ def exercise(adb, apk, scenario="background"):
         quota = scenario.startswith("quota-")
         merge = scenario in ("merge", "merge-stall")
         pid = launch(adb, False, quota=quota, merge=merge, stall=scenario == "merge-stall",
-                     ime=scenario if scenario in IME_FINISH else "none", clipboard=scenario == "clipboard")
-        wait_for(adb, pid, "ready")
-        await_focus(adb, pid)
-        adb("shell", "input", "keyevent", "KEYCODE_A")
-        wait_for(adb, pid, "saved-1")
-        await_focus(adb, pid)
+                     ime=scenario if scenario in IME_FINISH or scenario in LARGE else "none",
+                     clipboard=scenario == "clipboard")
+        if scenario not in LARGE:
+            wait_for(adb, pid, "ready")
+            await_focus(adb, pid)
+            adb("shell", "input", "keyevent", "KEYCODE_A")
+            wait_for(adb, pid, "saved-1")
+            await_focus(adb, pid)
         if scenario in ("ime-home", "merge-ime-home", "ime-resume-cancel"):
             verify_events(wait_for(adb, pid, "held-candidate"), "ime-stop")
             await_focus(adb, pid)
@@ -223,7 +231,9 @@ def exercise(adb, apk, scenario="background"):
                              "-n", PACKAGE + "/.EditorActivity")
                 require("Status: ok" in status.splitlines(), "resume activity")
                 await_focus(adb, pid)
-        if scenario in IME_FINISH:
+        if scenario in LARGE:
+            events = wait_for(adb, pid, "saved-large")
+        elif scenario in IME_FINISH:
             events = wait_for(adb, pid, IME_FINISH[scenario],
                               alternative="undo-replacement" if scenario == "ime-resume-cancel" else None)
             if scenario == "ime-resume-cancel" and events[-1:] == ["undo-replacement"]:
@@ -264,7 +274,11 @@ def exercise(adb, apk, scenario="background"):
             progress = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "EditorProgress:I", "*:S")
             print("WebView events", [mark for mark in progress.splitlines() if mark.startswith("input:")],
                   flush=True)
-        verify_events(events, scenario)
+        if scenario in LARGE:
+            require(len(events) == 3 and re.fullmatch("opened-ms-[0-9]+", events[0])
+                    and events[1:] == ["scrolled", "saved-large"], "large document checkpoints")
+        else:
+            verify_events(events, scenario)
         adb("shell", "am", "force-stop", PACKAGE)
         require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "force stop")
         second = launch(adb, True, merge=merge, ime=scenario if scenario == "merge-ime-home" else "none")
