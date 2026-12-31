@@ -10,18 +10,19 @@ permissions:
   contents: read
 jobs:
   webkit:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         device: [iphone, ipad, macos]
+        scenario: [large, fields]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Exercise marked text and reopen large drafts after termination
+      - name: Run the selected scenario in a fresh WKWebView test app
         run: |
           sw_vers
           xcodebuild -version
-          python3 apple/run.py ${{ matrix.device }} android/editor --fields --large
+          python3 apple/run.py ${{ matrix.device }} android/editor --${{ matrix.scenario }}
