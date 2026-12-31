@@ -267,7 +267,7 @@ def save_zip(package, internal=False):
     return filename, path, archive
 
 
-def observe(package, name, rejection=None, *, interrupt=False):
+def observe(package, name, rejection=None, *, interrupt=False, reinstall=False):
     abi = expected_abi(package)
     nonce = seeds[package]
     raw = note(package)
@@ -329,7 +329,13 @@ def observe(package, name, rejection=None, *, interrupt=False):
     first = int(match[1])
     assert first > 0 and int(match[2]) == len(raw) and match[3] == sha256(raw).hexdigest()
     identity = (uid, stamps[0], first, inode)
-    if fresh:
+    if reinstall:
+        # A reinstall may reset firstInstallTime. Keep the data owner and
+        # directory checks, then require stable times on the next cold start.
+        old_uid, _, _, old_inode = owners_by_package[package]
+        assert not fresh and not rejection and name and (uid, inode) == (old_uid, old_inode)
+        owners_by_package[package] = identity
+    elif fresh:
         owners_by_package[package] = identity
         assert len({owner[0] for owner in owners_by_package.values()}) == len(owners_by_package)
     assert owners_by_package[package] == identity
@@ -438,3 +444,17 @@ for package in fixtures:
 assert adb("exec-out", "cat", path).stdout == archive
 print("PASS recreated picker import, private copies and unchanged export after upgrade", flush=True)
 print("PASS all five upgrade sources, rejected rollbacks and stable CE data directories", flush=True)
+
+# Only this job's seeded sibling on the disposable emulator. A normal package
+# listing can look clean even though the previous notes can still be restored.
+before = observe(secondary, None)
+assert shell("pm", "uninstall", "-k", secondary) == "Success"
+active = shell("pm", "list", "packages", "--user", "0").splitlines()
+retained = shell("pm", "list", "packages", "-u").splitlines()
+assert "package:" + primary in active and "package:" + secondary not in active
+assert "package:android" in retained and "package:" + secondary in retained
+assert observe(secondary, "parallel-current", reinstall=True) == before
+assert observe(secondary, None) == before
+observe(primary, None)
+assert adb("exec-out", "cat", path).stdout == archive
+print("PASS retained sibling found only with -u, original note, drafts and ZIP restored without reseeding", flush=True)
