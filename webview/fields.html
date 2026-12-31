@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Composition across forms</title>
+<form><input id="name"><textarea id="message"></textarea></form>
+<form><input id="account"><button type="button">Continue</button></form>
+<script>
+// Can a separate button run with a live candidate and no intervening blur?
+// The native host supplies phonetic text, a candidate and a commit or cancel.
+const send = step => window.chrome.webview.postMessage(step);
+const fields = [...document.querySelectorAll("input, textarea")];
+const button = document.querySelector("button");
+const cancel = location.hash === "#ime-cancel";
+let composing = false;
+let index = 0;
+let clicks = 0;
+window.onerror = () => send("failed-script");
+function check(ok) {
+  if (!ok) throw Error("Unexpected input or focus");
+}
+function start() {
+  const field = fields[index];
+  field.focus();
+  check(document.activeElement === field && field.value === "");
+  send("saved-1");
+}
+button.onclick = () => {
+  check(document.activeElement === fields[index]);
+  check(composing === (clicks < 2));
+  clicks++;
+};
+document.addEventListener("compositionstart", event => {
+  check(event.isTrusted && event.target === fields[index] && !composing);
+  composing = true;
+});
+document.oninput = event => {
+  const field = fields[index];
+  if (!composing || !["ni", "你"].includes(event.target.value)) return;
+  check(event.isTrusted && event.isComposing && event.target === field);
+  const value = field.value;
+  setTimeout(() => {
+    check(composing && field.value === value);
+    button.click();
+    send(value === "ni" ? "held-phonetic" : "held-candidate");
+  });
+};
+document.addEventListener("compositionend", event => {
+  const field = fields[index];
+  check(composing && clicks === 2 && event.target === field);
+  composing = false;
+  setTimeout(() => {
+    button.click();
+    check(clicks === 3 && field.value === (cancel ? "" : "妳📝"));
+    send((cancel ? "cancelled-" : "confirmed-") + field.id);
+    clicks = 0;
+    if (++index < fields.length) start();
+  });
+});
+start();
+</script>

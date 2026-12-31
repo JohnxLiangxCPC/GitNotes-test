@@ -28,6 +28,8 @@ jobs:
             $process = Start-Process $installer -ArgumentList '/silent','/install' -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "WebView2 setup exit $($process.ExitCode)" }
           }
+      - name: Activate a separate button during composition, confirmation and cancellation
+        run: python webview/windows.py webview --ime-fields
       - name: Exercise the bundled editor in WebView2
         run: python webview/windows.py android/editor --disposable-clipboard
       - name: Reuse the pinned editor and history checks

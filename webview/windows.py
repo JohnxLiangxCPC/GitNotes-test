@@ -83,12 +83,27 @@ def history_plan():
     ]
 
 
-def run(source, merge_stall=False, ime=False, clipboard=False, history=False):
+def field_plan():
+    plan = []
+    for mode, result in (("ime", "confirmed"), ("ime-cancel", "cancelled")):
+        events = []
+        for name in ("name", "message", "account"):
+            events.extend(["saved-1", "held-phonetic", "held-candidate", f"{result}-{name}"])
+        plan.append((mode, events))
+    return plan
+
+
+def run(source, merge_stall=False, ime=False, clipboard=False, history=False, fields=False):
     import _winapi
 
     with TemporaryDirectory() as temp:
         folder = Path(temp)
-        prepare(folder, source, history)
+        if fields:
+            (folder / "assets").mkdir()
+            shutil.copyfile(source / "fields.html", folder / "assets" / "index.html")
+            (folder / "driver.js").write_text("")
+        else:
+            prepare(folder, source, history)
         project = folder / "windows"
         project.mkdir()
         for name in ("Probe.csproj", "Program.cs"):
@@ -99,7 +114,9 @@ def run(source, merge_stall=False, ime=False, clipboard=False, history=False):
         pids = set()
         versions = set()
         browsers = []
-        if history:
+        if fields:
+            plan = field_plan()
+        elif history:
             plan = history_plan()
         else:
             plan = clipboard_plan() if clipboard else windows_plan(merge_stall, ime)
@@ -149,11 +166,15 @@ if __name__ == "__main__":
     parser.add_argument("--merge-stall", action="store_true", help="Interrupt the second merge save and block reads")
     parser.add_argument("--ime", action="store_true", help="Check interrupted, cancelled and committed input")
     parser.add_argument("--ime-history", action="store_true", help="Check saved undo and redo after cancellation")
+    parser.add_argument("--ime-fields", action="store_true", help="Check button activation across forms")
     parser.add_argument("--disposable-clipboard", action="store_true",
                         help="Run only cut/undo/redo/paste and recovery on a disposable host")
     args = parser.parse_args()
+    if args.ime_fields and (args.merge_stall or args.ime or args.disposable_clipboard or args.ime_history):
+        parser.error("Use a separate profile for form checks")
     if args.disposable_clipboard and (args.merge_stall or args.ime):
         parser.error("Use a separate profile for clipboard checks")
     if args.ime_history and (args.merge_stall or args.ime or args.disposable_clipboard):
         parser.error("Use a separate profile for history checks")
-    run(args.assets.resolve(), args.merge_stall, args.ime, args.disposable_clipboard, args.ime_history)
+    run(args.assets.resolve(), args.merge_stall, args.ime, args.disposable_clipboard, args.ime_history,
+        args.ime_fields)
