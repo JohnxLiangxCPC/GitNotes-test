@@ -29,7 +29,7 @@ def sim(*args, timeout=90):
 
 @contextmanager
 def installed(device, identifier, app):
-    choices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
+    choices = json.loads(sim("list", "devices", "available", "-j", timeout=300))["devices"]
     version, runtime, model = max(
         ((tuple(map(int, runtime.split("iOS-")[1].split("-"))), runtime, item)
          for runtime, models in choices.items() if ".iOS-" in runtime
@@ -97,6 +97,7 @@ window.addEventListener("error", () => send("js error"));
     print("Editor SHA",sha256((app / "editor.js").read_bytes()).hexdigest())
     identifier = "org.example.probe" + token_hex(12)
     info = dict(CFBundleIdentifier=identifier, CFBundleExecutable="Probe", CFBundleName="Probe",
+                CFBundleURLTypes=[dict(CFBundleURLSchemes=[identifier], CFBundleTypeRole="Editor")],
                 CFBundleVersion="1", CFBundleShortVersionString="1.0", CFBundlePackageType="APPL",
                 CFBundleInfoDictionaryVersion="6.0", UIDeviceFamily=[1, 2], MinimumOSVersion="15.4",
                 UILaunchScreen={}, LSRequiresIPhoneOS=True, CFBundleSupportedPlatforms=["iPhoneSimulator"])
@@ -129,14 +130,16 @@ with installed(device, identifier, app) as (udid, folder):
                     require(monotonic() < end, name + " timed out")
                     sleep(.2)
                 require(int((folder / name).read_text()) == pid, "Wrong PID at " + name)
+                print("Received", device, name, pid, flush=True)
 
             if mode == "edit":
                 receipt("beforeSwitch")
                 sim("launch", udid, "com.apple.Preferences", timeout=180)
                 receipt("background")
                 require(not (folder / "edit").exists(), "Finished before return")
-                message = sim("launch", udid, identifier, mode, "probe", timeout=180)
-                require(message == f"{identifier}: {pid}", "App restarted on resume")
+                # Open the unique test URL without issuing another process launch.
+                sim("openurl", udid, identifier + "://resume", timeout=180)
+                receipt("link")
                 receipt("active")
                 print("Background and return", device, pid, flush=True)
             receipt(mode)

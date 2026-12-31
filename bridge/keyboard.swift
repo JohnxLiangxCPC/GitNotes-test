@@ -5,7 +5,7 @@ import WebKit
 @MainActor final class Fixture: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate {
     private let assets = Bundle.main.resourceURL!
     private let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    private let mode = CommandLine.arguments[1]
+    private let mode = CommandLine.arguments.dropFirst().first
     func mark(_ event: String) {
         try! Data(event.utf8).write(to: dir.appendingPathComponent("failure"), options: .atomic)
     }
@@ -61,6 +61,10 @@ import WebKit
     }
 
     func open(_ view: WKWebView) {
+        guard let mode = mode, mode == "edit" || mode == "reopen" else {
+            mark("Unexpected cold launch")
+            return
+        }
         editor = view
         NotificationCenter.default.addObserver(self, selector: #selector(enteredBackground),
             name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -179,6 +183,13 @@ import WebKit
 final class Delegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     let fixture = Fixture()
+    func application(_ application: UIApplication, open url: URL,
+                     options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        guard let identifier = Bundle.main.bundleIdentifier,
+              url.absoluteString == identifier + "://resume" else { return false }
+        fixture.save("link", String(ProcessInfo.processInfo.processIdentifier))
+        return true
+    }
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let win = UIWindow(frame: UIScreen.main.bounds)
