@@ -184,26 +184,29 @@ async function editIme(mode) {
                    [base.text + "b", "typed"], [base.text, "typed-undone"]];
     for (const [text, mark] of steps) {
       const before = saves;
-      if (mark === "typed") {
+      try {
         await until(() => source() === text);
-        // Android can start another composition on a hardware keystroke.
-        await new Promise(resolve => setTimeout(resolve, 950));
-        if (view.compositionStarted) {
-          const held = await readOnlyDraft();
-          if (saves !== before || source() !== text || held.text !== previous.text ||
-              held.draft.id !== previous.draft.id || held.draft.revision !== previous.draft.revision)
-            return report("failed-next-candidate");
-          report("finish-typed");
-        }
-        // Require an ordinary scheduled save, never force the new edit to disk.
+      } catch {
+        return report("failed-text-" + mark);
+      }
+      // The IME may start composing again after a shortcut or a typed key.
+      await new Promise(resolve => setTimeout(resolve, 950));
+      if (view.compositionStarted) {
+        const held = await readOnlyDraft();
+        if (saves !== before || source() !== text || held.text !== previous.text ||
+            held.draft.id !== previous.draft.id || held.draft.revision !== previous.draft.revision)
+          return report("failed-pending-" + mark);
+        report("finish-" + mark);
+      }
+      try {
         await until(() => !view.compositionStarted && saves > before);
-      } else {
-        await until(() => !view.compositionStarted && source() === text);
-        if (!await tracker.flush()) throw Error();
+      } catch {
+        return report((view.compositionStarted ? "failed-composing-" : "failed-save-") + mark);
       }
       const current = await readOnlyDraft();
       if (current.text !== text || current.draft.id !== base.draft.id ||
-          current.draft.revision === previous.draft.revision || source() !== text) throw Error();
+          current.draft.revision === previous.draft.revision || source() !== text)
+        return report("failed-revision-" + mark);
       previous = current;
       report(mark);
     }
