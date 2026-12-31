@@ -55,5 +55,52 @@ document.addEventListener("compositionend", event => {
     if (++index < fields.length) start();
   });
 });
-start();
+// Use the WebView's own Ctrl+Z / Ctrl+Y, including the key release.
+// A retained command must reach the hidden target and be cancelled there.
+function hiddenHistory(kind, command) {
+  const old = document.querySelector(kind);
+  const fresh = fields[2];
+  const events = [];
+  old.focus();
+  check(document.execCommand("insertText", false, "old") && old.value === "old");
+  if (command === "redo") check(document.execCommand("undo") && old.value === "");
+  const previous = old.value;
+  old.form.hidden = true;
+  fresh.value = "new";
+  fresh.focus();
+  fresh.setSelectionRange(3, 3);
+  check(document.queryCommandEnabled(command));
+  document.addEventListener("beforeinput", event => {
+    if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return;
+    const field = event.target;
+    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+        field !== document.activeElement && !field.getClientRects().length)
+      event.preventDefault();
+  }, true);
+  for (const type of ["beforeinput", "input"])
+    document.addEventListener(type, event => events.push(event), true);
+
+  let step = 0;
+  document.onkeyup = key => {
+    const undo = step === 0 ? command === "undo" : step === 1;
+    const type = undo ? "historyUndo" : "historyRedo";
+    const text = step === 2 ? "new!" : "new";
+    check(key.isTrusted && key.ctrlKey && key.code === (undo ? "KeyZ" : "KeyY"));
+    check(old.value === previous && document.activeElement === fresh && fresh.value === text &&
+          fresh.selectionStart === text.length && fresh.selectionEnd === text.length);
+    check(events.length === (step ? 2 : 1) && events[0].type === "beforeinput");
+    check(events.every(e => e.isTrusted && e.target === (step ? fresh : old) && e.inputType === type));
+    if (step === 0) {
+      check(events[0].defaultPrevented);
+      check(document.execCommand("insertText", false, "!") && fresh.value === "new!");
+    } else {
+      check(!events[0].defaultPrevented && events[1].type === "input");
+    }
+    events.length = 0;
+    send(["blocked", "undone", "redone"][step++]);
+  };
+  send(command);
+}
+if (location.hash.startsWith("#hidden-")) hiddenHistory(...location.hash.split("-").slice(1));
+else start();
 </script>

@@ -90,6 +90,9 @@ def field_plan():
         for name in ("name", "message", "account"):
             events.extend(["saved-1", "held-phonetic", "held-candidate", f"{result}-{name}"])
         plan.append((mode, events))
+    for kind in ("input", "textarea"):
+        for action in ("undo", "redo"):
+            plan.append((f"hidden-{kind}-{action}", [action, "blocked", "undone", "redone"]))
     return plan
 
 

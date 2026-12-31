@@ -126,7 +126,12 @@ sealed class Probe : Form
             Mark(step);
             try
             {
-                if (mode == "clipboard") await ClipboardAsync(core, step);
+                if (mode.StartsWith("hidden-"))
+                {
+                    if (step is "undo" or "blocked") await ShortcutAsync(core, "Z");
+                    if (step is "redo" or "undone") await ShortcutAsync(core, "Y");
+                }
+                else if (mode == "clipboard") await ClipboardAsync(core, step);
                 else await ComposeAsync(core, step);
             }
             catch (Exception ex)
