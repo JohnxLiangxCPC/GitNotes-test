@@ -115,7 +115,7 @@ def verify_events(events, scenario="background"):
             expected.extend(["hidden", "held-hidden"])
             expected.extend(["undo-replacement", "restored-original"] if "undo-replacement" in events
                             else ["resumed-candidate", "restored-selection"])
-            expected.extend(["undone", "redone"])
+            expected.extend(["undone", "redone", "typed", "typed-undone"])
         if scenario == "ime-focus":
             dom = "dom-blurred" if "dom-blurred" in events else "dom-retained"
             expected.extend(["window-blurred", dom, "window-refocused"])
@@ -201,9 +201,12 @@ def exercise(adb, apk, scenario="background"):
                 adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_Z")
                 events = wait_for(adb, pid, "restored-original")
             if scenario == "ime-resume-cancel":
-                for key, stage in [("Z", "undone"), ("Y", "redone")]:
+                for key, stage in [("Z", "undone"), ("Y", "redone"), ("B", "typed"), ("Z", "typed-undone")]:
                     await_focus(adb, pid)
-                    adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
+                    if key == "B":
+                        adb("shell", "input", "keyevent", "KEYCODE_B")
+                    else:
+                        adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
                     events = wait_for(adb, pid, stage)
             require(adb("shell", "pidof", PACKAGE) == pid, "original process before stop")
         elif scenario == "clipboard":

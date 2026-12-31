@@ -180,9 +180,14 @@ async function editIme(mode) {
   const base = await readOnlyDraft();
 
   async function checkHistory(previous) {
-    for (const [text, mark] of [[initial, "undone"], [base.text, "redone"]]) {
+    const steps = [[initial, "undone"], [base.text, "redone"],
+                   [base.text + "b", "typed"], [base.text, "typed-undone"]];
+    for (const [text, mark] of steps) {
+      const before = saves;
       await until(() => !view.compositionStarted && source() === text);
-      if (!await tracker.flush()) throw Error();
+      // The first edit after redo must reach storage through normal scheduling.
+      if (mark === "typed") await until(() => saves > before);
+      else if (!await tracker.flush()) throw Error();
       const current = await readOnlyDraft();
       if (current.text !== text || current.draft.id !== base.draft.id ||
           current.draft.revision === previous.draft.revision || source() !== text) throw Error();
