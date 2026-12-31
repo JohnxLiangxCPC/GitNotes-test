@@ -18,8 +18,9 @@ secondary = primary + ".parallel"
 middle = primary + ".skip"
 prior = primary + ".prior"
 recent = primary + ".recent"
+predecessor = primary + ".previous"
 control = primary + ".control"
-fixtures = (primary, secondary, middle, prior, recent) + ((control,) if sys.argv[2] == "35" else ())
+fixtures = (primary, secondary, middle, prior, recent, predecessor) + ((control,) if sys.argv[2] == "35" else ())
 activity = "/" + primary + ".Check"
 
 
@@ -436,14 +437,16 @@ copies[middle] = sha256(archive).hexdigest()
 interrupt_and_upgrade(middle, "skip-current", "skip")
 observe(prior, "prior")
 interrupt_and_upgrade(prior, "prior-current", "prior")
-# Upgrade the immediate predecessor without reopening after the interrupted write.
 observe(recent, "recent")
 interrupt_and_upgrade(recent, "recent-current", "recent")
+# Upgrade the immediate predecessor without reopening after the interrupted write.
+observe(predecessor, "previous-release")
+interrupt_and_upgrade(predecessor, "previous-current", "previous-release")
 for package in fixtures:
     observe(package, None)
 assert adb("exec-out", "cat", path).stdout == archive
 print("PASS recreated picker import, private copies and unchanged export after upgrade", flush=True)
-print("PASS all five upgrade sources, rejected rollbacks and stable CE data directories", flush=True)
+print("PASS all six upgrade sources, rejected rollbacks and stable CE data directories", flush=True)
 
 # Only this job's seeded sibling on the disposable emulator. A normal package
 # listing can look clean even though the previous notes can still be restored.
