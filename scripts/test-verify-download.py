@@ -1,12 +1,91 @@
 """Use a temporary test signer. No published keys, packages or network."""
 
 from hashlib import sha256
+import os
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
 from verify_download import verify_download, verify_manifest
+from verify_signer_backup import verify_backup
+
+
+@unittest.skipUnless(os.name == "posix", "Signing recovery requires POSIX file permissions")
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory(prefix="清單 recovery ")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.active = root / "active"
+        self.password = root / "password"
+        self.backup = root / "copy" / "backup"
+        self.backup.parent.mkdir(mode=0o700)
+        self.password.write_text("fixture-only\n")
+        self.password.chmod(0o600)
+        self.generate(self.active)
+        shutil.copy(self.active, self.backup)
+        key = self.active.with_suffix(".pub").read_bytes().split()
+        self.policy = b'fixture namespaces="test-downloads" ' + b" ".join(key[:2]) + b"\n"
+        self.pin = sha256(self.policy).hexdigest()
+
+    def generate(self, path, password="fixture-only"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", password, "-f", path],
+                       check=True, stdin=subprocess.DEVNULL, timeout=15)
+
+    def check(self):
+        verify_backup(self.backup, self.active, self.password, self.policy,
+                      self.pin, "fixture", "test-downloads")
+
+    def test_recovery_without_active_key_and_wrong_password(self):
+        original = self.backup.read_bytes()
+        self.active.unlink()
+        self.check()
+        self.password.write_text("wrong fixture password\n")
+        with self.assertRaisesRegex(ValueError, "Cannot sign"):
+            self.check()
+        self.assertEqual(self.backup.read_bytes(), original)
+        self.assertFalse(self.active.exists())
+
+    def test_reject_live_aliases_and_exposed_backup(self):
+        self.backup.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "private"):
+            self.check()
+        self.backup.unlink()
+        self.backup.hardlink_to(self.active)
+        with self.assertRaisesRegex(ValueError, "independent"):
+            self.check()
+        self.backup.unlink()
+        self.backup.symlink_to(self.active)
+        with self.assertRaisesRegex(ValueError, "independent"):
+            self.check()
+
+    def test_reject_repository_and_password_beside_key(self):
+        marker = self.backup.parent / ".git"
+        marker.touch()
+        with self.assertRaisesRegex(ValueError, "outside Git"):
+            self.check()
+        marker.unlink()
+        self.password = self.password.rename(self.backup.parent / "password")
+        with self.assertRaisesRegex(ValueError, "independent"):
+            self.check()
+
+    def test_reject_public_plain_and_wrong_keys(self):
+        self.backup.write_bytes(self.active.with_suffix(".pub").read_bytes())
+        with self.assertRaisesRegex(ValueError, "Cannot sign"):
+            self.check()
+        self.backup.unlink()
+        self.generate(self.backup, "")
+        with self.assertRaisesRegex(ValueError, "Cannot sign"):
+            self.check()
+        self.backup.unlink()
+        self.generate(self.backup)
+        with self.assertRaisesRegex(ValueError, "trusted signer"):
+            self.check()
+        self.policy += b"\n"
+        with self.assertRaisesRegex(ValueError, "policy"):
+            self.check()
 
 
 class DownloadTests(unittest.TestCase):
