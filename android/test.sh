@@ -69,7 +69,7 @@ export EDITOR_CI_FOCUS=1
 failed=0
 # Each case verifies a fresh install. Keep reporting independent cases if one fails.
 for scenario in ime-focus ime-home ime-resume-cancel merge-ime-home field-actions wrapped \
-                large-100000 large-1000000 large-10000000; do
+                large-100000 large-1000000 large-10000000 dismiss-escape dismiss-button; do
   python3 editor/run.py --serial emulator-5580 "$assets/fixture.apk" --scenario "$scenario" || failed=1
 done
 exit "$failed"

@@ -217,6 +217,7 @@ public final class EditorActivity extends Activity {
                 : recover ? "recover"
                 : getIntent().getBooleanExtra("clipboard", false) ? "clipboard"
                 : "wrapped".equals(scenario) ? "wrapped"
+                : "dismiss-escape".equals(scenario) || "dismiss-button".equals(scenario) ? scenario
                 : scenario != null && scenario.matches("large-(100000|1000000|10000000)") ? scenario
                 : ime ? scenario
                 : getIntent().getBooleanExtra("quota", false) ? "quota" : "edit";

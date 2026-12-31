@@ -14,8 +14,9 @@ IME_FINISH = {"ime": "saved-2", "ime-focus": "saved-2",
               "ime-home": "held-hidden", "merge-ime-home": "held-hidden", "ime-resume-cancel": "restored-selection",
               "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
 LARGE = {f"large-{size}": size for size in (100_000, 1_000_000, 10_000_000)}
+DISMISS = {"dismiss-escape": "KEYCODE_ESCAPE", "dismiss-button": "KEYCODE_ENTER"}
 SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall",
-             "clipboard", "field-actions", "wrapped", *IME_FINISH, *LARGE)
+             "clipboard", "field-actions", "wrapped", *IME_FINISH, *LARGE, *DISMISS)
 
 
 def receipt(data):
@@ -127,6 +128,8 @@ def verify_events(events, scenario="background"):
             expected.append("already-ended" if "already-ended" in events else "finish-composition")
         if scenario not in ("ime-stop", "ime-resume-cancel"):
             expected.append(IME_FINISH[scenario])
+    elif scenario in DISMISS:
+        expected = ["ready", "restored-selection", "saved-1"]
     elif scenario == "clipboard":
         expected = ["ready", "selected", "saved-1", "cut", "undone", "redone", "pasted"]
     elif scenario == "background":
@@ -144,6 +147,8 @@ def verify_events(events, scenario="background"):
 
 
 def recovery_events(scenario):
+    if scenario in DISMISS:
+        return [receipt(("\ufeff" + "長行  \r\n" * 80 + "a").encode())]
     if scenario in LARGE:
         row = "## 中文 e\u0301  \r\n\r\n- one\r\n  - two\r\n\r\n| a | b |\r\n|---|---|\r\n| 1 | 2 |\r\n\r\n".encode()
         bom = "\ufeff".encode()
@@ -212,13 +217,17 @@ def exercise(adb, apk, scenario="background"):
         quota = scenario.startswith("quota-")
         merge = scenario in ("merge", "merge-stall")
         pid = launch(adb, False, quota=quota, merge=merge, stall=scenario == "merge-stall",
-                     ime=scenario if scenario in IME_FINISH or scenario in LARGE else "none",
+                     ime=scenario if scenario in IME_FINISH or scenario in LARGE or scenario in DISMISS else "none",
                      clipboard=scenario == "clipboard")
         if scenario not in LARGE:
             wait_for(adb, pid, "ready")
             await_focus(adb, pid)
+            if scenario in DISMISS:
+                adb("shell", "input", "keyevent", DISMISS[scenario])
+                wait_for(adb, pid, "restored-selection")
+                await_focus(adb, pid)
             adb("shell", "input", "keyevent", "KEYCODE_A")
-            wait_for(adb, pid, "saved-1")
+            first_save = wait_for(adb, pid, "saved-1")
             await_focus(adb, pid)
         if scenario in ("ime-home", "merge-ime-home", "ime-resume-cancel"):
             verify_events(wait_for(adb, pid, "held-candidate"), "ime-stop")
@@ -233,6 +242,8 @@ def exercise(adb, apk, scenario="background"):
                 await_focus(adb, pid)
         if scenario in LARGE:
             events = wait_for(adb, pid, "saved-large")
+        elif scenario in DISMISS:
+            events = first_save
         elif scenario in IME_FINISH:
             events = wait_for(adb, pid, IME_FINISH[scenario],
                               alternative="undo-replacement" if scenario == "ime-resume-cancel" else None)

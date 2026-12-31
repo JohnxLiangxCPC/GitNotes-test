@@ -753,6 +753,54 @@ async function fieldActions(tag, end) {
   }
 }
 
+async function dismissDialog(byEscape) {
+  if ((await listDrafts()).length) throw Error();
+  const prefix = "\ufeff" + "長行  \r\n".repeat(80);
+  const tail = "末行📝  ";
+  const file = parseText(prefix + tail);
+  const view = createEditor(container, () => tracker.schedule(), file.doc);
+  const tracker = trackDraft(view, { name, ...file }, status => {
+    if (status !== "saved") report("failed-save");
+  }, () => report("failed-snapshot"));
+  view.dom.style.height = "210px";
+  view.scrollDOM.style.overflow = "auto";
+  const last = view.state.doc.line(81);
+  view.dispatch({ selection: { anchor: last.from, head: last.to }, scrollIntoView: true });
+  view.focus();
+  await until(() => view.scrollDOM.scrollTop > 0 && view.hasFocus && getSelection().toString() === tail);
+
+  const opener = document.createElement("button");
+  const modal = document.createElement("dialog");
+  const close = document.createElement("button");
+  close.textContent = "Close";
+  modal.append(close);
+  container.append(opener, modal);
+  opener.focus();
+  modal.showModal();
+  close.focus();
+  await until(() => document.activeElement === close);
+  const lastDoc = view.state.doc;
+  const dismissed = new Promise(resolve => {
+    const restore = event => {
+      event.preventDefault();
+      if (!event.isTrusted || event.type !== (byEscape ? "cancel" : "click")) return report("failed-dismiss");
+      modal.close();
+      view.focus();
+      if (!view.hasFocus || getSelection().toString() !== tail) return report("failed-selection");
+      report("restored-selection");
+      resolve();
+    };
+    modal.addEventListener("cancel", restore);
+    close.addEventListener("click", restore);
+  });
+  report("ready");
+  await dismissed;
+  await until(() => !view.state.doc.eq(lastDoc));
+  const text = file.bom + view.state.doc.sliceString(0, undefined, file.separator);
+  if (text !== prefix + "a" || !(await tracker.flush()) || (await readOnlyDraft()).text !== text) throw Error();
+  report("saved-1");
+}
+
 async function editLarge(size) {
   if ((await listDrafts()).length) throw Error();
   const row = "## 中文 e\u0301  \r\n\r\n- one\r\n  - two\r\n\r\n| a | b |\r\n|---|---|\r\n| 1 | 2 |\r\n\r\n";
@@ -830,6 +878,8 @@ async function run() {
   const field = /^#field-(input|textarea|email)-(commit|cancel)$/.exec(location.hash);
   if (field) return fieldActions(field[1], field[2]);
   switch (location.hash) {
+    case "#dismiss-escape": return dismissDialog(true);
+    case "#dismiss-button": return dismissDialog(false);
     case "#wrapped": return wrappedPreview();
     case "#inspect": return inspect();
     case "#clipboard": return editClipboard();
