@@ -194,8 +194,10 @@ def hidden_history(adb, mode):
             adb("shell", "input", "keyevent", "KEYCODE_B")
         else:
             adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
-        expected.append(step)
-        require(wait_for(adb, pid, step) == expected, mode)
+        alternative = "blocked-retargeted" if step == "blocked" else None
+        events = wait_for(adb, pid, step, alternative=alternative)
+        expected.append(alternative if alternative and events[-1] == alternative else step)
+        require(events == expected, mode)
     adb("shell", "am", "force-stop", PACKAGE)
     require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", mode)
     print("PASS", mode, pid, *expected, flush=True)

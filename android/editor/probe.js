@@ -761,6 +761,22 @@ async function hiddenHistory(tag, action) {
   const fresh = document.createElement("input");
   panel.append(old);
   container.replaceChildren(panel, fresh);
+  // WebView 124 announces the command on the focused input, then edits
+  // the hidden one. WebView 133 directly targets the hidden control.
+  const edited = new WeakSet();
+  const isField = field => field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
+  let last, next;
+  document.addEventListener("input", event => {
+    if (!event.isTrusted || !(event instanceof InputEvent)) return;
+    const field = event.target;
+    if (!isField(field)) {
+      last = undefined;
+      return;
+    }
+    edited.add(field);
+    if (last?.deref() !== field) last = new WeakRef(field);
+    next = event.inputType === "historyUndo" ? "historyRedo" : "historyUndo";
+  }, true);
   old.focus();
   await until(() => old === document.activeElement);
   if (!document.execCommand("insertText", false, "a") || old.value !== "a") throw Error();
@@ -776,9 +792,14 @@ async function hiddenHistory(tag, action) {
   document.addEventListener("beforeinput", event => {
     if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return;
     const field = event.target;
-    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
-        field !== document.activeElement && !field.getClientRects().length)
-      event.preventDefault();
+    if (!isField(field)) return;
+    if (field !== document.activeElement) {
+      if (!field.getClientRects().length) event.preventDefault();
+      return;
+    }
+    if (edited.has(field) || event.inputType !== next) return;
+    const previous = last?.deref();
+    if (previous?.isConnected && !previous.getClientRects().length) event.preventDefault();
   }, true);
   for (const type of ["beforeinput", "input"])
     document.addEventListener(type, event => events.push(event), true);
@@ -803,12 +824,14 @@ async function hiddenHistory(tag, action) {
       return report(["failed-state", stage, key.keyCode, +key.isTrusted, +(old.value === previous),
         +(fresh === document.activeElement), +(fresh.value === text),
         fresh.selectionStart, fresh.selectionEnd, trace].join("-"));
+    const retargeted = blocked && events[0]?.target === fresh;
+    const target = blocked && !retargeted ? old : fresh;
     if (events.length !== (blocked ? 1 : 2) || events[0].type !== "beforeinput" ||
         events[0].defaultPrevented !== blocked || (!blocked && events[1].type !== "input") ||
-        !events.every(e => e.isTrusted && e.target === (blocked ? old : fresh) && e.inputType === type))
+        !events.every(e => e.isTrusted && e.target === target && e.inputType === type))
       return report(["failed-events", stage, events.length, trace].join("-"));
     events.length = 0;
-    report(stage);
+    report(retargeted ? "blocked-retargeted" : stage);
   });
   report("ready");
 }
