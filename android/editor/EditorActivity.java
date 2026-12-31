@@ -29,6 +29,11 @@ public final class EditorActivity extends Activity {
     private void compose(WebView view, String mark, String mode) {
         String text;
         switch (mark) {
+            case "fixture:field-focused": text = "ni"; break;
+            case "fixture:phonetic-action": text = "你"; break;
+            case "fixture:candidate-action":
+                text = mode.endsWith("-cancel") ? "" : "妳📝";
+                break;
             case "fixture:saved-1": text = "ni"; break;
             case "fixture:held-phonetic": text = "你"; break;
             case "fixture:held-candidate":
@@ -80,8 +85,9 @@ public final class EditorActivity extends Activity {
                 if (!target.finishComposingText()) Log.i("EditorFixture", "failed-finish");
                 return;
             }
-            boolean ok = mark.equals("fixture:held-candidate") && "ime".equals(mode)
-                    ? target.commitText(text, 1) : target.setComposingText(text, 1);
+            boolean commit = (mark.equals("fixture:held-candidate") && "ime".equals(mode))
+                    || (mark.equals("fixture:candidate-action") && mode.endsWith("-commit"));
+            boolean ok = commit ? target.commitText(text, 1) : target.setComposingText(text, 1);
             if (!ok) Log.i("EditorFixture", "failed-input-operation");
         })) Log.i("EditorFixture", "failed-input-handler");
     }
@@ -138,7 +144,8 @@ public final class EditorActivity extends Activity {
         boolean ime = "ime".equals(scenario) || "ime-cancel".equals(scenario)
                 || "ime-stop".equals(scenario) || "ime-focus".equals(scenario)
                 || "ime-home".equals(scenario) || "ime-resume-cancel".equals(scenario)
-                || "merge-ime-home".equals(scenario);
+                || "merge-ime-home".equals(scenario)
+                || (scenario != null && scenario.matches("field-(input|textarea|email)-(commit|cancel)"));
         WebView web = new WebView(this) {
             @Override
             public InputConnection onCreateInputConnection(EditorInfo info) {

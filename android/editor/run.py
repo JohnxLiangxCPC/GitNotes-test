@@ -13,7 +13,8 @@ EXPECTED = "\ufeff# 測試 📝  \r\n\r\n中文 e\u0301\t  \r\nendab".encode()
 IME_FINISH = {"ime": "saved-2", "ime-focus": "saved-2",
               "ime-home": "held-hidden", "merge-ime-home": "held-hidden", "ime-resume-cancel": "restored-selection",
               "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
-SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall", "clipboard", *IME_FINISH)
+SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall",
+             "clipboard", "field-actions", *IME_FINISH)
 
 
 def receipt(data):
@@ -155,6 +156,21 @@ def recovery_events(scenario):
     return [PREVIOUS if scenario in prior else RECEIPT]
 
 
+def field_actions(adb):
+    expected = ["ready", "field-focused", "phonetic-action", "candidate-action", "ended-action"]
+    for tag in ("input", "textarea", "email"):
+        for end in ("commit", "cancel"):
+            mode = f"field-{tag}-{end}"
+            pid = launch(adb, False, ime=mode)
+            require(wait_for(adb, pid, "ready") == ["ready"], "initial field focus")
+            await_focus(adb, pid)
+            adb("shell", "input", "keyevent", "KEYCODE_A")
+            require(wait_for(adb, pid, "ended-action") == expected, mode)
+            adb("shell", "am", "force-stop", PACKAGE)
+            require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", "field stop")
+            print("PASS", mode, *expected, flush=True)
+
+
 def exercise(adb, apk, scenario="background"):
     require(scenario in SCENARIOS, "test scenario")
     require(adb("shell", "getprop", "ro.kernel.qemu") == "1"
@@ -171,6 +187,9 @@ def exercise(adb, apk, scenario="background"):
     confirm_install(install)
     verify_install(adb, digest)
     try:
+        if scenario == "field-actions":
+            field_actions(adb)
+            return
         if scenario == "inspect":
             from inspect_ui import observe
             observe(adb)

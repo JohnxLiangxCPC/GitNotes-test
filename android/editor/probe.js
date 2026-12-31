@@ -717,7 +717,45 @@ async function inspect() {
   report("loaded");
 }
 
+async function fieldActions(tag, end) {
+  const field = document.createElement(tag === "textarea" ? "textarea" : "input");
+  if (tag === "email") field.type = "email";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Apply";
+  container.replaceChildren(field, button);
+  let starts = 0, ends = 0, inputs = 0, actions = 0;
+  field.addEventListener("compositionstart", () => starts++);
+  field.addEventListener("compositionend", () => ends++);
+  field.addEventListener("input", event => {
+    if (event.isTrusted && event.isComposing) inputs++;
+  });
+  button.onclick = () => {
+    if (document.activeElement !== field) report("failed-action-focus");
+    actions++;
+  };
+  field.focus();
+  await until(() => document.activeElement === field);
+  report("ready");
+  await until(() => field.value === "a");
+  report("field-focused");
+  for (const [value, stage, count] of [
+    ["ani", "phonetic-action", 1],
+    ["a你", "candidate-action", 2],
+    [end === "commit" ? "a妳📝" : "a", "ended-action", 3],
+  ]) {
+    await until(() => field.value === value && starts === 1 &&
+      inputs >= Math.min(2, count) && ends === Number(count === 3));
+    button.click();
+    if (actions !== count || document.activeElement !== field || field.value !== value ||
+        starts !== 1 || ends !== Number(count === 3)) throw Error();
+    report(stage);
+  }
+}
+
 async function run() {
+  const field = /^#field-(input|textarea|email)-(commit|cancel)$/.exec(location.hash);
+  if (field) return fieldActions(field[1], field[2]);
   switch (location.hash) {
     case "#inspect": return inspect();
     case "#clipboard": return editClipboard();
