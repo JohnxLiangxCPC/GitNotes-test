@@ -62,8 +62,8 @@ def transport_plan():
 def cancellation_plan():
     expected = TEXT.removesuffix(b"ab") + "📝".encode()
     return [
-        ("cancelmarked", ["begin-mark", "cancel-mark", "empty-end", "append-emoji",
-                          "undo-ok", "redo-ok", "saved-after-cancel"]),
+        ("cancelmarked", ["append-emoji", "undo-ok", "begin-mark", "cancel-mark", "empty-end",
+                          "redo-before-frame", "undo-restored", "redo-ok", "saved-after-cancel"]),
         ("recover", [receipt(expected)]),
     ]
 
@@ -86,17 +86,32 @@ def assets(source, dest, transport=False):
     for name in ("index.html", "editor.js", "licenses.md"):
         shutil.copyfile(source / name, dest / name)
     shutil.copyfile(ROOT / "driver.js", dest / "driver.js")
-    # Timing control only. Change one callback in the temporary copy of
-    # the existing public fixture. Leave the baseline and probe untouched.
+    # Only adapt the temporary copy of the existing public editor.
     editor = dest / "editor.js"
-    original = editor.read_bytes()
-    require(sha256(original).hexdigest() == "4cea3d4e27a1c96bf44289fa8977ab480f964e0cc59a6874d0db34ee23741891",
+    require(sha256(editor.read_bytes()).hexdigest() ==
+            "4cea3d4e27a1c96bf44289fa8977ab480f964e0cc59a6874d0db34ee23741891",
             "Unexpected public fixture version")
-    checkpoint = b't && e.data === "" && queueMicrotask(() => {'
-    require(original.count(checkpoint) == 1, "Unknown cancellation scheduling site")
-    control = checkpoint.replace(b'queueMicrotask', b'(callback => queueMicrotask(() => requestAnimationFrame(callback)))')
-    editor.write_bytes(original.replace(checkpoint, control))
-    print("Timing control: defer cancellation check by one frame", flush=True)
+    body = editor.read_text()
+    start = body.index("function Oy(e, n, i) {")
+    end = body.index("let d, f = t(u.contentDOM);", start)
+    tail = body.index("let p = /* @__PURE__ */ new WeakSet();", end)
+    head = body[start:end]
+    marker = "Sy.of(Ty()),"
+    require(head.count(marker) == 1, "Expected the original editor extensions")
+    head = head.replace(marker, marker + """
+            I.domEventObservers({
+                keydown(event) {
+                    if (!event.isComposing && event.keyCode !== 229)
+                        finishCancellation?.();
+                },
+            }),
+            restoreHistory.of([]),""")
+    head = head.replace("{", "{ const restoreHistory = new Fe(); let finishCancellation;", 1)
+    # Reuse the bundled view, text model, history field and input target.
+    control = (ROOT / "history.js").read_text()
+    editor.write_text(body[:start] + head +
+                      "{ const view = u, Text = C, historyField = nf, compositionTarget = t;\n" +
+                      control + "}\n" + body[tail:])
     js = (source / "probe.js").read_text()
     start = js.index("async function receipt(source) {")
     end = js.index("\n}", start)
@@ -186,7 +201,7 @@ def installed(device, identifier, app):
     if device == "macos":
         yield None, app.parent
         return
-    choices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
+    choices = json.loads(sim("list", "devices", "available", "-j", timeout=300))["devices"]
     version, runtime, model = max(
         ((tuple(map(int, runtime.split("iOS-")[1].split("-"))), runtime, item)
          for runtime, models in choices.items() if ".iOS-" in runtime

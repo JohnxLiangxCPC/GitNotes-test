@@ -1,7 +1,7 @@
-name: Apple marked text on macOS 15 and its simulators
+name: iOS immediate redo after cancelling marked text
 on:
   push:
-    branches: [apple-cancel-compat]
+    branches: [ios-cancel-key]
     paths:
       - 'android/editor/**'
       - 'apple/**'
@@ -11,13 +11,13 @@ permissions:
 jobs:
   webkit:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {device: iphone, os: macos-15}
-          - {device: ipad, os: macos-15}
+          - {device: iphone, os: macos-15-intel}
+          - {device: ipad, os: macos-26}
     steps:
       - uses: actions/checkout@v6
         with:

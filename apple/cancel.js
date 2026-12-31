@@ -36,22 +36,6 @@ async function cancelMarkedInput() {
   }
   requestFocus();
   await until(() => view.hasFocus);
-  view.dispatch({selection: {anchor: 0, head: view.state.doc.length}});
-  await until(() => {
-    const r = getSelection();
-    return !r.isCollapsed && view.contentDOM.contains(r.anchorNode) && view.contentDOM.contains(r.focusNode) &&
-      view.posAtDOM(r.anchorNode, r.anchorOffset) === 0 &&
-      view.posAtDOM(r.focusNode, r.focusOffset) === view.state.doc.length;
-  });
-  report("begin-mark");
-  await until(() => events.some(([type, value]) => type === "compositionupdate" && value === "zh"));
-  report("cancel-mark");
-  await until(() => events.some(([type]) => type === "compositionend"));
-  if (events.filter(([type]) => type === "compositionstart").length !== 1 ||
-      events.filter(([type]) => type === "compositionend").length !== 1 ||
-      !events.some(([type, value]) => type === "compositionend" && value === "")) throw Error();
-  report("empty-end");
-  await checked("restore", () => !view.compositionStarted && source() === initial);
   view.dispatch({selection: {anchor: view.state.doc.length}});
   await checked("caret", () => {
     const r = getSelection();
@@ -71,9 +55,55 @@ async function cancelMarkedInput() {
   history(false);
   await until(() => source() === initial);
   report("undo-ok");
+  view.dispatch({selection: {anchor: 0, head: view.state.doc.length}});
+  await until(() => {
+    const r = getSelection();
+    return !r.isCollapsed && view.contentDOM.contains(r.anchorNode) && view.contentDOM.contains(r.focusNode) &&
+      view.posAtDOM(r.anchorNode, r.anchorOffset) === 0 &&
+      view.posAtDOM(r.focusNode, r.focusOffset) === view.state.doc.length;
+  });
+  report("begin-mark");
+  await until(() => events.some(([type, value]) => type === "compositionupdate" && value === "zh"));
+  await checked("candidate", () => view.state.doc.toString() === "zh");
+  // Hold the next frame only while UIKit removes the marked text. Deliver
+  // the shortcut after compositionend and before that frame can run.
+  const frame = window.requestAnimationFrame;
+  const pending = new Map();
+  const cancel = window.cancelAnimationFrame;
+  // CodeMirror treats negative animation frame IDs as unscheduled.
+  let id = 0x40000000;
+  window.requestAnimationFrame = cb => {
+    pending.set(++id, cb);
+    return id;
+  };
+  window.cancelAnimationFrame = key => {
+    if (!pending.delete(key)) cancel.call(window, key);
+  };
+  try {
+    report("cancel-mark");
+    await until(() => events.some(([type]) => type === "compositionend"));
+    if (events.filter(([type]) => type === "compositionstart").length !== 1 ||
+        events.filter(([type]) => type === "compositionend").length !== 1 ||
+        !events.some(([type, value]) => type === "compositionend" && value === "")) throw Error();
+    report("empty-end");
+    if (!pending.size || view.state.doc.toString() !== "zh" || view.compositionStarted)
+      throw Error("Missing deferred cancellation");
+    history(true);
+    if (source() !== expected) throw Error("Immediate redo failed");
+    report("redo-before-frame");
+  } finally {
+    window.requestAnimationFrame = frame;
+    window.cancelAnimationFrame = cancel;
+    for (const cb of pending.values()) frame.call(window, cb);
+  }
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  if (source() !== expected) throw Error("Frame replaced redo");
+  history(false);
+  await checked("undo", () => source() === initial);
+  report("undo-restored");
   const before = saved;
   history(true);
-  await until(() => source() === expected);
+  await checked("redo", () => source() === expected);
   report("redo-ok");
   await until(() => saved > before);
   const {text} = await readOnlyDraft();
