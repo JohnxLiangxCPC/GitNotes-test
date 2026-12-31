@@ -178,6 +178,19 @@ async function editIme(mode) {
   report("ready");
   await until(() => saves === 1);
   const base = await readOnlyDraft();
+
+  async function checkHistory(previous) {
+    for (const [text, mark] of [[initial, "undone"], [base.text, "redone"]]) {
+      await until(() => !view.compositionStarted && source() === text);
+      if (!await tracker.flush()) throw Error();
+      const current = await readOnlyDraft();
+      if (current.text !== text || current.draft.id !== base.draft.id ||
+          current.draft.revision === previous.draft.revision || source() !== text) throw Error();
+      previous = current;
+      report(mark);
+    }
+  }
+
   if (base.text !== initial + "a" || source() !== base.text) return report("failed-first-edit");
   const replace = mode === "ime-stop" || mode === "ime-cancel" ||
     mode === "ime-home" || mode === "ime-resume-cancel";
@@ -247,7 +260,7 @@ async function editIme(mode) {
       const original = await readOnlyDraft();
       if (original.draft.id !== base.draft.id || original.text !== base.text) throw Error();
       report("restored-original");
-      return;
+      return checkHistory(original);
     }
     // Let the foreground debounce expire before cancelling the same candidate.
     await new Promise((resolve) => setTimeout(resolve, 950));
@@ -285,6 +298,7 @@ async function editIme(mode) {
     if (starts !== 1 || ends !== 1 || selection.from !== 0 || selection.to !== view.state.doc.length ||
         restored.draft.id !== base.draft.id || restored.text !== base.text) throw Error();
     report("restored-selection");
+    if (mode === "ime-resume-cancel") await checkHistory(restored);
     return;
   }
   await until(() => !view.compositionStarted && saves === 2);

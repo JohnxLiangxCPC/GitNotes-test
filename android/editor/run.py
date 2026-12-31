@@ -113,16 +113,14 @@ def verify_events(events, scenario="background"):
             expected.append("hidden")
         if scenario == "ime-resume-cancel":
             expected.extend(["hidden", "held-hidden"])
-            if "undo-replacement" in events:
-                expected.extend(["undo-replacement", "restored-original"])
-                require(events == expected, f"{scenario} checkpoint order {events}")
-                return
-            expected.append("resumed-candidate")
+            expected.extend(["undo-replacement", "restored-original"] if "undo-replacement" in events
+                            else ["resumed-candidate", "restored-selection"])
+            expected.extend(["undone", "redone"])
         if scenario == "ime-focus":
             dom = "dom-blurred" if "dom-blurred" in events else "dom-retained"
             expected.extend(["window-blurred", dom, "window-refocused"])
             expected.append("already-ended" if "already-ended" in events else "finish-composition")
-        if scenario != "ime-stop":
+        if scenario not in ("ime-stop", "ime-resume-cancel"):
             expected.append(IME_FINISH[scenario])
     elif scenario == "clipboard":
         expected = ["ready", "selected", "saved-1", "cut", "undone", "redone", "pasted"]
@@ -202,6 +200,11 @@ def exercise(adb, apk, scenario="background"):
                 await_focus(adb, pid)
                 adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_Z")
                 events = wait_for(adb, pid, "restored-original")
+            if scenario == "ime-resume-cancel":
+                for key, stage in [("Z", "undone"), ("Y", "redone")]:
+                    await_focus(adb, pid)
+                    adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
+                    events = wait_for(adb, pid, stage)
             require(adb("shell", "pidof", PACKAGE) == pid, "original process before stop")
         elif scenario == "clipboard":
             for key, stage in [("X", "cut"), ("Z", "undone"), ("Y", "redone"), ("V", "pasted")]:

@@ -6,7 +6,9 @@ api="$1"
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 image="system-images;android-$api;default;x86_64"
 sdkmanager --install "$image" "emulator" "platforms;android-35" "build-tools;35.0.0" </dev/null
-bash editor/build.sh "$PWD/editor"
+assets="$RUNNER_TEMP/editor"
+python3 editor/prepare.py "$assets"
+bash editor/build.sh "$assets"
 grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-$api/default/x86_64/source.properties"
 export ANDROID_USER_HOME="$RUNNER_TEMP/webview-user"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
@@ -64,9 +66,9 @@ for key in window_animation_scale transition_animation_scale animator_duration_s
   [[ "$("${device[@]}" shell settings get global "$key" | tr -d '\r')" = 0 ]]
 done
 export EDITOR_CI_FOCUS=1
-python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario ime-focus
+python3 editor/run.py --serial emulator-5580 "$assets/fixture.apk" --scenario ime-focus
 failed=0
 for scenario in ime-home ime-resume-cancel merge-ime-home; do
-  python3 editor/run.py --serial emulator-5580 editor/fixture.apk --scenario "$scenario" || failed=1
+  python3 editor/run.py --serial emulator-5580 "$assets/fixture.apk" --scenario "$scenario" || failed=1
 done
 exit "$failed"
