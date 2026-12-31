@@ -272,7 +272,9 @@ def observe(package, name, rejection=None, *, interrupt=False):
     nonce = seeds[package]
     raw = note(package)
     draft = ("\ufeff# 草稿 🌙  \r\n" + nonce + "\r\ne\u0301\t  ").encode()
-    expected = f"restored {len(draft)} {sha256(draft).hexdigest()}"
+    sibling = ("\ufeff# 副本 🌙  \r\n" + nonce + "\r\ne\u0301\t  ").encode()
+    assert draft != sibling and len(draft) == len(sibling)
+    expected = f"restored {len(draft + sibling)} {sha256(draft + sibling).hexdigest()}"
     fresh = package not in installed
     if name:
         apk = directory / (name + ".apk")

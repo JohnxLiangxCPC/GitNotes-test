@@ -34,25 +34,43 @@
   }
   const encoder = new TextEncoder();
   const stores = ['catalog', 'body'];
+  // Same path and byte count. Only the workspace and body distinguish these drafts.
+  const drafts = [
+    { key: 'note', scope: 'workspace-a', title: '草稿' },
+    { key: 'peer', scope: 'workspace-b', title: '副本' },
+  ];
   if (window.seed) {
     const tx = db.transaction(stores, 'readwrite', { durability: 'strict' });
     const done = finish(tx);
-    const content = '\ufeff# 草稿 🌙  \r\n' + window.seed + '\r\ne\u0301\t  ';
-    tx.objectStore('catalog').add({ revision: 17, size: encoder.encode(content).length }, 'note');
-    tx.objectStore('body').add(content, 'note');
+    for (const { key, scope, title } of drafts) {
+      const content = '\ufeff# ' + title + ' 🌙  \r\n' + window.seed + '\r\ne\u0301\t  ';
+      tx.objectStore('catalog').add({
+        path: 'note.md', scope, revision: 17, size: encoder.encode(content).length,
+      }, key);
+      tx.objectStore('body').add(content, key);
+    }
     await done;
   }
   const read = db.transaction(stores);
   const done = finish(read);
-  const metadata = read.objectStore('catalog').get('note');
-  const body = read.objectStore('body').get('note');
+  const records = drafts.map(({ key, scope }) => ({
+    scope, metadata: read.objectStore('catalog').get(key), body: read.objectStore('body').get(key),
+  }));
   const totals = stores.map(s => read.objectStore(s).count());
   await done;
   if (!window.interrupt) db.close();
-  if (!metadata.result || typeof body.result !== 'string') throw failure('MissingRecord');
-  const bytes = encoder.encode(body.result);
-  if (metadata.result.revision !== 17 || metadata.result.size !== bytes.length ||
-      totals.some(t => t.result !== 1)) throw failure('IncompletePair');
+  if (totals.some(t => t.result !== drafts.length)) throw failure('UnexpectedCount');
+  const texts = records.map(({ scope, metadata, body }) => {
+    const row = metadata.result;
+    if (!row || typeof body.result !== 'string') throw failure('MissingRecord');
+    if (row.path !== 'note.md' || row.scope !== scope || row.revision !== 17 ||
+        row.size !== encoder.encode(body.result).length) throw failure('IncompletePair');
+    return body.result;
+  });
+  if (texts[0] === texts[1] || records[0].metadata.result.size !== records[1].metadata.result.size)
+    throw failure('InvalidSibling');
+  // The host checks the digest in key order, including equal-size body swaps.
+  const bytes = encoder.encode(texts.join(''));
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   console.log('restored ' + bytes.length + ' ' +
     Array.from(hash, b => b.toString(16).padStart(2, '0')).join(''));
@@ -60,12 +78,12 @@
     const tx = db.transaction(stores, 'readwrite', { durability: 'strict' });
     const catalog = tx.objectStore('catalog');
     const finished = finish(tx);
-    catalog.put({ revision: 18, size: 0 }, 'note');
+    catalog.put({ path: 'note.md', scope: 'workspace-b', revision: 18, size: 0 }, 'note');
     // Only request termination after reading our uncommitted write. Queue a
     // read from each callback so the browser cannot auto-commit the half-pair.
     const check = catalog.get('note');
     check.onsuccess = () => {
-      if (check.result?.revision !== 18) return tx.abort();
+      if (check.result?.revision !== 18 || check.result.scope !== 'workspace-b') return tx.abort();
       const deadline = performance.now() + 10000;
       function hold() {
         if (performance.now() >= deadline) return tx.abort();
