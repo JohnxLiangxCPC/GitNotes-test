@@ -14,7 +14,7 @@ IME_FINISH = {"ime": "saved-2", "ime-focus": "saved-2",
               "ime-home": "held-hidden", "merge-ime-home": "held-hidden", "ime-resume-cancel": "restored-selection",
               "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
 SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall",
-             "clipboard", "field-actions", *IME_FINISH)
+             "clipboard", "field-actions", "wrapped", *IME_FINISH)
 
 
 def receipt(data):
@@ -187,6 +187,15 @@ def exercise(adb, apk, scenario="background"):
     confirm_install(install)
     verify_install(adb, digest)
     try:
+        if scenario == "wrapped":
+            pid = launch(adb, False, ime=scenario)
+            events = wait_for(adb, pid, "previews-complete")
+            expected = ["wrapped-14000", "wrapped-16384", "wrapped-32762", "horizontal"]
+            require(len(events) == 5 and events[-1] == "previews-complete" and
+                    all(re.fullmatch(name + r"-ms-[0-9]+", event)
+                        for name, event in zip(expected, events[:-1], strict=True)), "wrapped previews")
+            print("PASS", *events, flush=True)
+            return
         if scenario == "field-actions":
             field_actions(adb)
             return

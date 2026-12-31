@@ -753,10 +753,46 @@ async function fieldActions(tag, end) {
   }
 }
 
+async function wrappedPreview() {
+  document.documentElement.lang = "zh-Hant";
+  const dialog = document.createElement("dialog");
+  const entry = document.createElement("pre");
+  entry.tabIndex = 0;
+  entry.style.cssText = "font:24px/1.9 serif;width:254px;height:160px;overflow:auto";
+  dialog.append(entry);
+  container.replaceChildren(dialog);
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  for (const length of [14000, 16384, 32762, 0]) {
+    const wrapped = length !== 0;
+    const text = "\ufeff欄位\r\n" + "x".repeat(length || 16384) + "\r\n末行\t📝";
+    entry.style.whiteSpace = wrapped ? "pre-wrap" : "pre";
+    entry.style.overflowWrap = wrapped ? "anywhere" : "normal";
+    entry.style.fontKerning = wrapped ? "none" : "auto";
+    entry.textContent = text;
+    const start = performance.now();
+    dialog.showModal();
+    entry.scrollTo(0, 0);
+    await frame();
+    const dx = entry.scrollWidth - entry.clientWidth;
+    const dy = entry.scrollHeight - entry.clientHeight;
+    if (entry.clientWidth <= 0 || entry.clientHeight <= 0 ||
+        (wrapped ? dx !== 0 || dy <= 0 : dx <= 0) ||
+        getComputedStyle(entry).fontKerning !== entry.style.fontKerning) throw Error();
+    entry.scrollTo(dx, dy);
+    await frame();
+    if (Math.abs(entry.scrollLeft - dx) > 1 || Math.abs(entry.scrollTop - dy) > 1 ||
+        entry.textContent !== text) throw Error();
+    report((wrapped ? "wrapped-" + length : "horizontal") + "-ms-" + Math.round(performance.now() - start));
+    dialog.close();
+  }
+  report("previews-complete");
+}
+
 async function run() {
   const field = /^#field-(input|textarea|email)-(commit|cancel)$/.exec(location.hash);
   if (field) return fieldActions(field[1], field[2]);
   switch (location.hash) {
+    case "#wrapped": return wrappedPreview();
     case "#inspect": return inspect();
     case "#clipboard": return editClipboard();
     case "#ime":

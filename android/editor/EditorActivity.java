@@ -216,6 +216,7 @@ public final class EditorActivity extends Activity {
                 : recover && "merge-ime-home".equals(scenario) ? "resume-ime"
                 : recover ? "recover"
                 : getIntent().getBooleanExtra("clipboard", false) ? "clipboard"
+                : "wrapped".equals(scenario) ? "wrapped"
                 : ime ? scenario
                 : getIntent().getBooleanExtra("quota", false) ? "quota" : "edit";
         web.loadUrl(ORIGIN + "index.html#" + mode);
