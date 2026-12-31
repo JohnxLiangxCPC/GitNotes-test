@@ -44,37 +44,38 @@ XML
   "$tools/zipalign" -P 16 -f 4 "unsigned-$name.apk" "aligned-$name.apk"
   "$tools/apksigner" sign --ks "$alias.p12" --ks-pass pass:android --out "$name.apk" "aligned-$name.apk"
 }
+current=1007
 build baseline 1000 first false
 build equal 1000 first false
 build newer 1001 first false
 build latest 1002 first false
-build current 1006 first false
+build current "$current" first false
 build older 999 first false
 build unrelated 1001 second false
 build debug 1001 first true
 build parallel 1000 second false .parallel
 build parallel-update 1001 second false .parallel
 build parallel-latest 1002 second false .parallel
-build parallel-current 1006 second false .parallel
+build parallel-current "$current" second false .parallel
 build skip 1001 first false .skip
-build skip-current 1006 first false .skip
-build prior 1003 first false .prior
-build prior-current 1006 first false .prior
-build recent 1004 first false .recent
-build recent-current 1006 first false .recent
-build previous-release 1005 first false .previous
-build previous-current 1006 first false .previous
+build skip-current "$current" first false .skip
+for ((code=1003; code<current; code++)); do
+  build "v$code" "$code" first false ".v$code"
+  build "v$code-current" "$current" first false ".v$code"
+done
 build parallel-wrong 1001 first false .parallel
 if [[ "$1" == 35 ]]; then
   abi=x86_64
   cc="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
   mkdir -p "lib/$abi"
-  build control 1006 first false .control
+  build control "$current" first false .control
 fi
-python3 - <<'PY'
+python3 - "$current" <<'PY'
 from android_upgrade import identity, require_compatible
 import subprocess
+import sys
 from pathlib import Path
+current = int(sys.argv[1])
 def read(name):
     return identity(Path(name + ".apk"), "dev.example.probe", personal=True)
 base = read("baseline")
@@ -89,24 +90,23 @@ require_compatible(read("newer"), read("latest"))
 assert (base[0], read("newer")[0], read("latest")[0]) == (parallel[0], previous[0], latest[0]) == (1000, 1001, 1002)
 middle = identity(Path("skip.apk"), "dev.example.probe.skip", personal=True)
 assert middle == (1001, base[1])
-prior = identity(Path("prior.apk"), "dev.example.probe.prior", personal=True)
-assert prior == (1003, base[1])
-recent = identity(Path("recent.apk"), "dev.example.probe.recent", personal=True)
-assert recent == (1004, base[1])
-predecessor = identity(Path("previous-release.apk"), "dev.example.probe.previous", personal=True)
-assert predecessor == (1005, base[1])
-for source, name, package in [(read("latest"), "current", "dev.example.probe"),
-                              (parallel, "parallel-current", other),
-                              (predecessor, "previous-current", "dev.example.probe.previous"),
-                              (recent, "recent-current", "dev.example.probe.recent"),
-                              (prior, "prior-current", "dev.example.probe.prior"),
-                              (middle, "skip-current", "dev.example.probe.skip")]:
+pairs = [(read("latest"), "current", "dev.example.probe"),
+         (parallel, "parallel-current", other),
+         (middle, "skip-current", "dev.example.probe.skip")]
+for code in range(1003, current):
+    package = f"dev.example.probe.v{code}"
+    source = identity(Path(f"v{code}.apk"), package, personal=True)
+    assert source == (code, base[1])
+    pairs.append((source, f"v{code}-current", package))
+assert sorted(source[0] for source, _, _ in pairs) == list(range(1000, current))
+for source, name, package in pairs:
     target = identity(Path(name + ".apk"), package, personal=True)
     require_compatible(source, target)
-    assert target[0] == 1006
+    assert target[0] == current
     print("PASS upgrade pair", package, source[0], target[0])
 assert identity(Path("parallel-wrong.apk"), other, personal=True)[1] == base[1]
-print("PASS six package IDs, two test signers and matching upgrades")
+Path("target-version").write_text(str(current), encoding="ascii")
+print("PASS", len(pairs), "package IDs, two test signers and matching upgrades")
 for name in ("equal","newer","older","unrelated","debug","unsigned-newer"):
     try:
         info = read(name)
