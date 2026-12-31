@@ -1,4 +1,4 @@
-name: Windows clipboard recovery
+name: Windows clipboard and cancelled composition recovery
 on:
   push:
     branches: [windows-clipboard]
@@ -30,3 +30,23 @@ jobs:
           }
       - name: Exercise the bundled editor in WebView2
         run: python webview/windows.py android/editor --disposable-clipboard
+      - name: Reuse the pinned editor and history checks
+        uses: actions/checkout@v6
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: a74ff989d69607b052ad5519491eba791c9200b0
+          sparse-checkout: android/editor
+          path: pinned
+          persist-credentials: false
+      - name: Verify scheduled drafts after WebView2 composition cancellation
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python pinned/android/editor/prepare.py history
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item pinned/android/editor/index.html,pinned/android/editor/probe.js history/
+          python webview/windows.py history --ime-history

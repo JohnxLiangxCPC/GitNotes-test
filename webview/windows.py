@@ -12,11 +12,19 @@ from time import monotonic, sleep
 from run import ROOT, TEXT, clipboard_plan, receipt, require, scenarios, verify
 
 
-def prepare(folder, source):
+def prepare(folder, source, history=False):
     dest = folder / "assets"
     dest.mkdir()
     for name in ("editor.js", "probe.js", "licenses.md", "index.html"):
         shutil.copyfile(source / name, dest / name)
+    if history:
+        # Run the pinned four-step draft check after direct cancellation.
+        # Windows does not use the Android activity resume bridge.
+        probe = dest / "probe.js"
+        body = probe.read_text(encoding="utf-8")
+        guard = 'if (mode === "ime-resume-cancel") await checkHistory(restored);'
+        require(body.count(guard) == 1, "Unexpected history fixture")
+        probe.write_text(body.replace(guard, "await checkHistory(restored);"), encoding="utf-8")
     driver = (ROOT / "driver.js").read_text()
     endpoint = "window.webkit.messageHandlers.checkpoint"
     require(driver.count(endpoint) == 1, "Unknown event bridge")
@@ -67,12 +75,20 @@ def windows_plan(merge_stall, ime):
     ]
 
 
-def run(source, merge_stall=False, ime=False, clipboard=False):
+def history_plan():
+    return [
+        ("ime-history", ["ready", "selected", "saved-1", "held-phonetic", "held-candidate",
+                         "restored-selection", "undone", "redone", "typed", "typed-undone"]),
+        ("recover", [receipt(TEXT[:-1])]),
+    ]
+
+
+def run(source, merge_stall=False, ime=False, clipboard=False, history=False):
     import _winapi
 
     with TemporaryDirectory() as temp:
         folder = Path(temp)
-        prepare(folder, source)
+        prepare(folder, source, history)
         project = folder / "windows"
         project.mkdir()
         for name in ("Probe.csproj", "Program.cs"):
@@ -83,7 +99,10 @@ def run(source, merge_stall=False, ime=False, clipboard=False):
         pids = set()
         versions = set()
         browsers = []
-        plan = clipboard_plan() if clipboard else windows_plan(merge_stall, ime)
+        if history:
+            plan = history_plan()
+        else:
+            plan = clipboard_plan() if clipboard else windows_plan(merge_stall, ime)
         for number, (mode, events) in enumerate(plan, 1):
             report = folder / f"events-{number}.json"
             expected = ["windows", *events]
@@ -129,9 +148,12 @@ if __name__ == "__main__":
     parser.add_argument("assets", type=Path)
     parser.add_argument("--merge-stall", action="store_true", help="Interrupt the second merge save and block reads")
     parser.add_argument("--ime", action="store_true", help="Check interrupted, cancelled and committed input")
+    parser.add_argument("--ime-history", action="store_true", help="Check saved undo and redo after cancellation")
     parser.add_argument("--disposable-clipboard", action="store_true",
                         help="Run only cut/undo/redo/paste and recovery on a disposable host")
     args = parser.parse_args()
     if args.disposable_clipboard and (args.merge_stall or args.ime):
         parser.error("Use a separate profile for clipboard checks")
-    run(args.assets.resolve(), args.merge_stall, args.ime, args.disposable_clipboard)
+    if args.ime_history and (args.merge_stall or args.ime or args.disposable_clipboard):
+        parser.error("Use a separate profile for history checks")
+    run(args.assets.resolve(), args.merge_stall, args.ime, args.disposable_clipboard, args.ime_history)

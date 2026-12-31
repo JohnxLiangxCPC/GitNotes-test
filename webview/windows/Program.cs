@@ -54,7 +54,15 @@ sealed class Probe : Form
     // keyboard installation, system-wide input or remote debugging port.
     private async Task ComposeAsync(CoreWebView2 core, string step)
     {
-        if (mode is not ("ime" or "ime-cancel" or "ime-stop")) return;
+        if (mode is not ("ime" or "ime-cancel" or "ime-stop" or "ime-history")) return;
+        if (mode == "ime-history")
+        {
+            if (step is "restored-selection" or "typed") await ShortcutAsync(core, "Z");
+            if (step == "undone") await ShortcutAsync(core, "Y");
+            if (step == "redone")
+                await core.CallDevToolsProtocolMethodAsync("Input.insertText",
+                    JsonSerializer.Serialize(new { text = "b" }));
+        }
         if (step == "held-candidate" && mode == "ime")
         {
             await core.CallDevToolsProtocolMethodAsync("Input.insertText",
@@ -65,7 +73,7 @@ sealed class Probe : Form
         {
             "saved-1" => "ni",
             "held-phonetic" => "你",
-            "held-candidate" when mode == "ime-cancel" => "",
+            "held-candidate" when mode is "ime-cancel" or "ime-history" => "",
             _ => null
         };
         if (text is null) return;
@@ -84,7 +92,11 @@ sealed class Probe : Form
             "redone" => "V",
             _ => null
         };
-        if (key is null) return;
+        if (key is not null) await ShortcutAsync(core, key);
+    }
+
+    private static async Task ShortcutAsync(CoreWebView2 core, string key)
+    {
         foreach (var type in new[] { "rawKeyDown", "keyUp" })
         {
             await core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
@@ -128,7 +140,8 @@ sealed class Probe : Form
             "const retryQuota = " + (mode == "retry" ? "true" : "false") + ";\n" + driver);
         Activate();
         web.Focus();
-        core.Navigate(Origin + "index.html#" + (mode == "retry" ? "quota" : mode));
+        var scenario = mode switch { "retry" => "quota", "ime-history" => "ime-cancel", _ => mode };
+        core.Navigate(Origin + "index.html#" + scenario);
     }
 
     [STAThread]
