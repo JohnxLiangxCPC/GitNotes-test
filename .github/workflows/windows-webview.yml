@@ -49,4 +49,10 @@ jobs:
           python pinned/android/editor/prepare.py history
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item pinned/android/editor/index.html,pinned/android/editor/probe.js history/
+          python webview/focus.py history
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python webview/windows.py history --ime-history
+      - name: Stop WebView2 during active replacement and verify the original draft
+        env:
+          PYTHONUTF8: '1'
+        run: python webview/windows.py history --ime --merge-stall
