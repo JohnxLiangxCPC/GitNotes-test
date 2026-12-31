@@ -93,7 +93,20 @@ def field_plan():
     return plan
 
 
-def run(source, merge_stall=False, ime=False, clipboard=False, history=False, fields=False):
+def large_plan():
+    # The pinned Markdown fixture replaces three ASCII bytes with ten UTF-8 bytes.
+    plan = []
+    for size, digest in (
+        (100_000, "90eb524ae88e000875bce6cc741f508f936c0664c4d0b2a512689a6303c063c2"),
+        (1_000_000, "4a78b1c1234fb1387f21575698049044152d5ea7cea0b7f9507f146f2e7916d1"),
+        (10_000_000, "df52083981ba2b0cf4a259a5c23a4c84ecfe50adbd11e48568ca3dedbd7805da"),
+    ):
+        plan.append((f"large-{size}", ["opened-ms", "scrolled", "saved-large"]))
+        plan.append(("recover", [f"recovered-{size + 7}-{digest}"]))
+    return plan
+
+
+def run(source, merge_stall=False, ime=False, clipboard=False, history=False, fields=False, large=False):
     import _winapi
 
     with TemporaryDirectory() as temp:
@@ -116,6 +129,8 @@ def run(source, merge_stall=False, ime=False, clipboard=False, history=False, fi
         browsers = []
         if fields:
             plan = field_plan()
+        elif large:
+            plan = large_plan()
         elif history:
             plan = history_plan()
         else:
@@ -139,6 +154,10 @@ def run(source, merge_stall=False, ime=False, clipboard=False, history=False, fi
                                 require(data["pid"] == pid and data["browserPid"] != pid, "Invalid browser owner")
                                 browser = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, data["browserPid"])
                                 browsers.append(data["browserPid"])
+                            if mode.startswith("large-") and len(data["events"]) > 1 and expected[1] == "opened-ms":
+                                opened = data["events"][1]
+                                require(re.fullmatch("opened-ms-[0-9]+", opened), "Missing open time")
+                                expected[1] = opened
                             if verify(data, pid, mode, expected):
                                 require(browser is not None and data["browserPid"] == browsers[-1],
                                         "Missing or changed browser")
@@ -152,7 +171,7 @@ def run(source, merge_stall=False, ime=False, clipboard=False, history=False, fi
             version = Path(str(report) + ".version").read_text()
             require(re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version), "Invalid WebView2 version")
             versions.add(version)
-            print("PASS", "windows", number, mode, pid, *events, flush=True)
+            print("PASS", "windows", number, mode, pid, *expected[1:], flush=True)
         require(len(versions) == 1, "WebView2 changed during the run")
         print("WebView2 version", versions.pop())
         clear_profile(folder / "profile")
@@ -167,9 +186,12 @@ if __name__ == "__main__":
     parser.add_argument("--ime", action="store_true", help="Check interrupted, cancelled and committed input")
     parser.add_argument("--ime-history", action="store_true", help="Check saved undo and redo after cancellation")
     parser.add_argument("--ime-fields", action="store_true", help="Check button activation across forms")
+    parser.add_argument("--large", action="store_true", help="Reopen mixed Markdown after both processes exit")
     parser.add_argument("--disposable-clipboard", action="store_true",
                         help="Run only cut/undo/redo/paste and recovery on a disposable host")
     args = parser.parse_args()
+    if args.large and (args.ime_fields or args.merge_stall or args.ime or args.disposable_clipboard or args.ime_history):
+        parser.error("Use a separate profile for large draft checks")
     if args.ime_fields and (args.merge_stall or args.ime or args.disposable_clipboard or args.ime_history):
         parser.error("Use a separate profile for form checks")
     if args.disposable_clipboard and (args.merge_stall or args.ime):
@@ -177,4 +199,4 @@ if __name__ == "__main__":
     if args.ime_history and (args.merge_stall or args.ime or args.disposable_clipboard):
         parser.error("Use a separate profile for history checks")
     run(args.assets.resolve(), args.merge_stall, args.ime, args.disposable_clipboard, args.ime_history,
-        args.ime_fields)
+        args.ime_fields, args.large)
