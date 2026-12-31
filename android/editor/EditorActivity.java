@@ -52,6 +52,10 @@ public final class EditorActivity extends Activity {
                 dialog.dismiss();
                 dialog = null;
                 return;
+            case "fixture:finish-typed":
+                if (!"ime-resume-cancel".equals(mode)) return;
+                text = null;
+                break;
             case "fixture:finish-composition":
                 text = null;
                 break;

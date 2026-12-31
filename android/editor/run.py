@@ -115,7 +115,10 @@ def verify_events(events, scenario="background"):
             expected.extend(["hidden", "held-hidden"])
             expected.extend(["undo-replacement", "restored-original"] if "undo-replacement" in events
                             else ["resumed-candidate", "restored-selection"])
-            expected.extend(["undone", "redone", "typed", "typed-undone"])
+            expected.extend(["undone", "redone"])
+            if "finish-typed" in events:
+                expected.append("finish-typed")
+            expected.extend(["typed", "typed-undone"])
         if scenario == "ime-focus":
             dom = "dom-blurred" if "dom-blurred" in events else "dom-retained"
             expected.extend(["window-blurred", dom, "window-refocused"])

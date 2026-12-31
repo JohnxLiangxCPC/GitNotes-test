@@ -184,10 +184,23 @@ async function editIme(mode) {
                    [base.text + "b", "typed"], [base.text, "typed-undone"]];
     for (const [text, mark] of steps) {
       const before = saves;
-      await until(() => !view.compositionStarted && source() === text);
-      // The first edit after redo must reach storage through normal scheduling.
-      if (mark === "typed") await until(() => saves > before);
-      else if (!await tracker.flush()) throw Error();
+      if (mark === "typed") {
+        await until(() => source() === text);
+        // Android can start another composition on a hardware keystroke.
+        await new Promise(resolve => setTimeout(resolve, 950));
+        if (view.compositionStarted) {
+          const held = await readOnlyDraft();
+          if (saves !== before || source() !== text || held.text !== previous.text ||
+              held.draft.id !== previous.draft.id || held.draft.revision !== previous.draft.revision)
+            return report("failed-next-candidate");
+          report("finish-typed");
+        }
+        // Require an ordinary scheduled save, never force the new edit to disk.
+        await until(() => !view.compositionStarted && saves > before);
+      } else {
+        await until(() => !view.compositionStarted && source() === text);
+        if (!await tracker.flush()) throw Error();
+      }
       const current = await readOnlyDraft();
       if (current.text !== text || current.draft.id !== base.draft.id ||
           current.draft.revision === previous.draft.revision || source() !== text) throw Error();
