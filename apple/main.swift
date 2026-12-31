@@ -174,6 +174,12 @@ import AppKit
                 mark("failed-focus-request")
                 return
             }
+            if mode.hasPrefix("hidden-") {
+                view.evaluateJavaScript("window.hiddenHistory()") { result, error in
+                    self.mark(error == nil ? (result as? String ?? "failed-result") : "failed-history")
+                }
+                return
+            }
             view.evaluateJavaScript("""
                 (() => {
                     const field = document.querySelector('textarea, .cm-content');

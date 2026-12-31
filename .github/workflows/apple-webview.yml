@@ -1,4 +1,4 @@
-name: iOS immediate redo after cancelling marked text
+name: Apple marked text and hidden field history
 on:
   push:
     branches: [ios-cancel-key]
@@ -16,6 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {device: macos, os: macos-15}
           - {device: iphone, os: macos-15-intel}
           - {device: ipad, os: macos-15}
     steps:

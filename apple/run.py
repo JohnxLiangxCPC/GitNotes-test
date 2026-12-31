@@ -159,6 +159,12 @@ run().catch((error) => {
     js += "\n" + (ROOT / "marked.js").read_text()
     js = js.replace(entry, '    case "#cancelmarked": return cancelMarkedInput();\n' + entry)
     js += "\n" + (ROOT / "cancel.js").read_text()
+    js = js.replace(entry, """    case "#hidden-input-undo": case "#hidden-input-redo":
+    case "#hidden-textarea-undo": case "#hidden-textarea-redo":
+      window.hiddenHistory = hiddenHistory;
+      return requestFocus();
+""" + entry)
+    js += "\n" + (ROOT / "hidden.js").read_text()
     (dest / "probe.js").write_text(js)
     for name in ("editor.js", "probe.js", "driver.js"):
         print(name, sha256((dest / name).read_bytes()).hexdigest(), flush=True)
@@ -266,6 +272,8 @@ def run(device, source, merge_stall=False, clipboard=False, transport=False, mar
                 plan = [("marked", ["begin-mark", "replace-mark", "commit-mark", "append-emoji",
                                     "saved-composition"]), ("recover", [receipt(expected)])]
                 plan += cancellation_plan()
+                plan += [(f"hidden-{kind}-{action}", ["blocked"])
+                         for kind in ("input", "textarea") for action in ("undo", "redo")]
             if transport:
                 print("Transport control: composed plain text and separate decomposed marker", flush=True)
                 plan = transport_plan()
@@ -281,6 +289,8 @@ def run(device, source, merge_stall=False, clipboard=False, transport=False, mar
                     while monotonic() < deadline:
                         if path.exists():
                             data = json.loads(path.read_bytes())
+                            if mode.startswith("hidden-") and data["events"] == [device, "unavailable"]:
+                                events = ["unavailable"]
                             if verify(data, pid, mode, [device] + events):
                                 break
                         sleep(0.15)
