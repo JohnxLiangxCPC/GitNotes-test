@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - {device: iphone, os: macos-15-intel}
-          - {device: ipad, os: macos-26}
+          - {device: ipad, os: macos-15}
     steps:
       - uses: actions/checkout@v6
         with:
