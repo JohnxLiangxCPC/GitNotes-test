@@ -26,9 +26,8 @@ def host(mode):
     window.set_title("GitNotesPanelInput")
     window.add(view)
     window.show_all()
-    if mode == "keys":
-        window.present()
-        view.grab_focus()
+    window.present()
+    view.grab_focus()
     index = 0
     command = f"nextRound({json.dumps(mode)})"
 
@@ -38,11 +37,24 @@ def host(mode):
         print(index, flush=True)
 
     def resume(*_):
-        if sys.stdin.readline() != "next\n":
+        request = sys.stdin.readline()
+        if request == "history\n" and index == ROUNDS:
+            view.evaluate_javascript("undoBatch()", -1, None, None, None, history)
+        elif request != "next\n":
             Gtk.main_quit()
         else:
             view.evaluate_javascript(command, -1, None, None, None, done)
         return False
+
+    def history(webview, result, *_):
+        try:
+            total = webview.evaluate_javascript_finish(result)
+            count, focus = json.loads(total.to_string())
+            print("undo", count, focus, flush=True)
+            GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, resume)
+        except Exception:
+            Gtk.main_quit()
+            raise
 
     def done(webview, result, *_):
         try:
@@ -124,8 +136,13 @@ def exercise(mode):
     identity = None
     inputs = 0
 
+    def receive():
+        if not select([app.stdout], [], [], 45)[0]:
+            raise RuntimeError("Checkpoint timeout")
+        return app.stdout.readline()
+
     def expect(message):
-        if not select([app.stdout], [], [], 45)[0] or app.stdout.readline() != message + "\n":
+        if receive() != message + "\n":
             raise RuntimeError(f"Missing checkpoint at {message}")
 
     def sample(phase):
@@ -140,10 +157,9 @@ def exercise(mode):
         for index in range(0, ROUNDS + 1, BATCH):
             expect(str(index))
             if not index:
-                if mode == "keys":
-                    subprocess.run(["xdotool", "search", "--sync", "--onlyvisible", "--name",
-                                    "^GitNotesPanelInput$", "windowfocus", "--sync"],
-                                   timeout=5, check=True)
+                subprocess.run(["xdotool", "search", "--sync", "--onlyvisible", "--name",
+                                "^GitNotesPanelInput$", "windowfocus", "--sync"],
+                               timeout=5, check=True)
                 sample("baseline")
             elif index % WINDOW == 0:
                 sample("active")
@@ -155,6 +171,13 @@ def exercise(mode):
                 inputs += batch_inputs(mode, index, expect)
         if inputs != (10800 if mode == "keep" else 147870):
             raise RuntimeError("Unexpected input count")
+        for total in range(60, ROUNDS * 3 + 1, 60):
+            print("history", file=app.stdin, flush=True)
+            kind, count, focus = receive().split()
+            if kind != "undo" or count != str(total) or focus not in ("body", "probe"):
+                raise RuntimeError("Unexpected undo count or focus")
+        sample("after_undo")
+        print("PASS", mode, "historyUndo", total, "focus", focus, "probe unchanged", flush=True)
         print("PASS", mode, ROUNDS, inputs, flush=True)
     finally:
         app.stdin.close()

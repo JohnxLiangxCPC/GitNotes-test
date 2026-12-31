@@ -17,7 +17,14 @@ source.hidden = true;
 source.innerHTML = "<article>" + "<div><button>Test</button><span> note.md</span></div>".repeat(40)
   + "</article><aside>" + "<label>Name <input></label>".repeat(3) + "</aside>";
 let panel, expected, rounds = 0, inputs = 0, insertions = 0;
+let probe, undos = 0;
 document.addEventListener("input", event => {
+  if (probe) {
+    if (!event.isTrusted || event.inputType !== "historyUndo" ||
+        event.target !== expected || event.target.value) undos = NaN;
+    expected = null;
+    return;
+  }
   if (!expected || event.inputType !== expected.type || !event.isTrusted ||
       event.target !== expected.field || event.target !== document.activeElement ||
       event.target.value !== expected.value ||
@@ -27,6 +34,30 @@ document.addEventListener("input", event => {
     inputs++;
   expected = null;
 });
+
+// Start with focus in an unrelated field after the last idle measurement.
+function undoBatch() {
+  if (!probe) {
+    if (inputs !== insertions || expected || !panel.hidden) throw Error("Incomplete input");
+    probe = document.createElement("input");
+    probe.value = "unchanged";
+    document.body.append(probe);
+    probe.focus();
+    if (!document.hasFocus() || document.activeElement !== probe) throw Error("Missing focus");
+  }
+  const fields = panel.querySelectorAll("input");
+  for (let i = 0; i < 60; i++) {
+    expected = fields[2 - undos % 3];
+    if (!document.queryCommandEnabled("undo") || !document.execCommand("undo") ||
+        expected || !Number.isInteger(undos) || probe.value !== "unchanged" ||
+        (document.activeElement !== probe && document.activeElement !== document.body))
+      throw Error("History or focus mismatch");
+    undos++;
+  }
+  if (undos === rounds * 3 && document.queryCommandEnabled("undo"))
+    throw Error("Unexpected additional history");
+  return JSON.stringify([undos, document.activeElement === probe ? "probe" : "body"]);
+}
 
 function insert(field, data) {
   const value = field.value + data;
