@@ -10,6 +10,8 @@ from time import monotonic, sleep
 import xml.etree.ElementTree as ET
 from zipfile import ZIP_STORED, ZipFile
 
+from avd_session import check_session
+
 if not __debug__:
     raise RuntimeError("checks required")
 directory = Path(sys.argv[1])
@@ -39,6 +41,7 @@ abi, page = {"35": ("arm64-v8a", "4096"), "36": ("x86_64", "16384")}[sys.argv[2]
 assert shell("getprop", "ro.product.cpu.abi") == "x86_64"
 assert abi in shell("getprop", "ro.product.cpu.abilist").split(",")
 assert shell("getconf", "PAGE_SIZE") == page
+server = check_session(shell)
 packages = shell("pm", "list", "packages", "-u").splitlines()
 assert "package:android" in packages and all("package:" + p not in packages for p in fixtures)
 system = shell("pm", "list", "packages", "-s", "documentsui").splitlines()
@@ -279,7 +282,9 @@ def observe(package, name, rejection=None, *, interrupt=False, reinstall=False):
     fresh = package not in installed
     if name:
         apk = directory / (name + ".apk")
+        check_session(shell, server)
         result = adb("install", "--no-incremental", "-R" if fresh else "-r", str(apk), check=False)
+        check_session(shell, server)
         if rejection:
             assert result.returncode and rejection.encode() in result.stdout, result.stdout
         else:
@@ -448,7 +453,9 @@ print("PASS all", len(sources), "upgrade sources, rejected rollbacks and stable 
 # Only this job's seeded sibling on the disposable emulator. A normal package
 # listing can look clean even though the previous notes can still be restored.
 before = observe(secondary, None)
+check_session(shell, server)
 assert shell("pm", "uninstall", "-k", secondary) == "Success"
+check_session(shell, server)
 active = shell("pm", "list", "packages", "--user", "0").splitlines()
 retained = shell("pm", "list", "packages", "-u").splitlines()
 assert "package:" + primary in active and "package:" + secondary not in active
@@ -458,3 +465,5 @@ assert observe(secondary, None) == before
 observe(primary, None)
 assert adb("exec-out", "cat", path).stdout == archive
 print("PASS retained sibling found only with -u, original note, drafts and ZIP restored without reseeding", flush=True)
+check_session(shell, server)
+print("PASS same system server and unlocked primary user across package changes", flush=True)
