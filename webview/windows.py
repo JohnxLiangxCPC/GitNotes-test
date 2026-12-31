@@ -1,5 +1,6 @@
 """Check the Windows WebView2 editor with the same restart sequence as WKWebView."""
 from argparse import ArgumentParser
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -31,6 +32,15 @@ def prepare(folder, source, history=False):
     (folder / "driver.js").write_text(driver.replace(endpoint, "window.chrome.webview"))
     for path in (dest / "editor.js", dest / "probe.js", folder / "driver.js"):
         print(path.name, sha256(path.read_bytes()).hexdigest(), flush=True)
+
+
+def retain_host(pid, pids, handles, api):
+    # Keep the terminated process object referenced until this sequence
+    # finishes. Otherwise Windows can reuse its PID for a later launch.
+    require(pid not in pids, "Expected a new editor process")
+    handle = api.OpenProcess(api.SYNCHRONIZE, False, pid)
+    handles.callback(api.CloseHandle, handle)
+    pids.add(pid)
 
 
 def stop_host(process, browser, api):
@@ -112,7 +122,7 @@ def large_plan():
 def run(source, merge_stall=False, ime=False, clipboard=False, history=False, fields=False, large=False):
     import _winapi
 
-    with TemporaryDirectory() as temp:
+    with TemporaryDirectory() as temp, ExitStack() as handles:
         folder = Path(temp)
         if fields:
             (folder / "assets").mkdir()
@@ -145,8 +155,7 @@ def run(source, merge_stall=False, ime=False, clipboard=False, history=False, fi
                 browser = None
                 try:
                     pid = process.pid
-                    require(pid not in pids, "Expected a new editor process")
-                    pids.add(pid)
+                    retain_host(pid, pids, handles, _winapi)
                     deadline = monotonic() + 60
                     data = None
                     while monotonic() < deadline:
