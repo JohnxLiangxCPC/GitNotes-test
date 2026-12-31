@@ -86,7 +86,15 @@ async function cancelMarkedInput() {
         events.filter(([type]) => type === "compositionend").length !== 1 ||
         !events.some(([type, value]) => type === "compositionend" && value === "")) throw Error();
     report("empty-end");
-    if (!pending.size || view.state.doc.toString() !== "zh" || view.compositionStarted)
+    if (appKitHistory) {
+      // AppKit can remove the candidate before the next frame. Require the
+      // complete restored source here, then exercise the same immediate redo.
+      if (view.compositionStarted || source() !== initial) {
+        report("failed-appkit-" + stateCode());
+        throw Error("Missing synchronous restoration");
+      }
+      report("restored-before-frame");
+    } else if (!pending.size || view.state.doc.toString() !== "zh" || view.compositionStarted)
       throw Error("Missing deferred cancellation");
     history(true);
     if (source() !== expected) throw Error("Immediate redo failed");

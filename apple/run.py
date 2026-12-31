@@ -59,10 +59,11 @@ def transport_plan():
     ]
 
 
-def cancellation_plan():
+def cancellation_plan(appkit=False):
     expected = TEXT.removesuffix(b"ab") + "📝".encode()
     return [
         ("cancelmarked", ["append-emoji", "undo-ok", "begin-mark", "cancel-mark", "empty-end",
+                          *(["restored-before-frame"] if appkit else []),
                           "redo-before-frame", "undo-restored", "redo-ok", "saved-after-cancel"]),
         ("recover", [receipt(expected)]),
     ]
@@ -82,7 +83,7 @@ def output(*args, timeout=90):
     return subprocess.check_output(args, timeout=timeout, text=True).strip()
 
 
-def assets(source, dest, transport=False):
+def assets(source, dest, transport=False, *, appkit=False):
     for name in ("index.html", "editor.js", "licenses.md"):
         shutil.copyfile(source / name, dest / name)
     shutil.copyfile(ROOT / "driver.js", dest / "driver.js")
@@ -158,6 +159,7 @@ run().catch((error) => {
     js = js.replace(entry, '    case "#marked": return markedInput();\n' + entry)
     js += "\n" + (ROOT / "marked.js").read_text()
     js = js.replace(entry, '    case "#cancelmarked": return cancelMarkedInput();\n' + entry)
+    js = "const appKitHistory = " + json.dumps(appkit) + ";\n" + js
     js += "\n" + (ROOT / "cancel.js").read_text()
     js = js.replace(entry, """    case "#hidden-input-undo": case "#hidden-input-redo":
     case "#hidden-textarea-undo": case "#hidden-textarea-redo":
@@ -186,7 +188,7 @@ def build(root, source, device, identifier, transport=False):
     else:
         info.update(LSMinimumSystemVersion="12.0")
     ((app if mobile else app / "Contents") / "Info.plist").write_bytes(plistlib.dumps(info))
-    assets(source, resources, transport)
+    assets(source, resources, transport, appkit=not mobile)
     sdk = "iphonesimulator" if mobile else "macosx"
     target = platform.machine() + ("-apple-ios15.0-simulator" if mobile else "-apple-macosx12.0")
     print("Building", device, target, output("xcrun", "--sdk", sdk, "--show-sdk-version"), flush=True)
@@ -271,7 +273,7 @@ def run(device, source, merge_stall=False, clipboard=False, transport=False, mar
                 expected = TEXT.removesuffix(b"ab") + "中文📝".encode()
                 plan = [("marked", ["begin-mark", "replace-mark", "commit-mark", "append-emoji",
                                     "saved-composition"]), ("recover", [receipt(expected)])]
-                plan += cancellation_plan()
+                plan += cancellation_plan(appkit=device == "macos")
                 plan += [(f"hidden-{kind}-{action}", ["blocked"])
                          for kind in ("input", "textarea") for action in ("undo", "redo")]
             if transport:
