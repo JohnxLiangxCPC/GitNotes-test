@@ -753,6 +753,60 @@ async function fieldActions(tag, end) {
   }
 }
 
+// Use Android key combinations for history. Seed one edit, hide the
+// original form and keep a separate field focused throughout the check.
+async function hiddenHistory(tag, action) {
+  const panel = document.createElement("form");
+  const old = document.createElement(tag);
+  const fresh = document.createElement("input");
+  panel.append(old);
+  container.replaceChildren(panel, fresh);
+  old.focus();
+  await until(() => old === document.activeElement);
+  if (!document.execCommand("insertText", false, "a") || old.value !== "a") throw Error();
+  if (action === "redo" && (!document.execCommand("undo") || old.value !== "")) throw Error();
+  const previous = old.value;
+  panel.hidden = true;
+  fresh.value = "new";
+  fresh.focus();
+  fresh.setSelectionRange(3, 3);
+  if (!document.queryCommandEnabled(action)) return report("failed-unavailable");
+
+  const events = [];
+  document.addEventListener("beforeinput", event => {
+    if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return;
+    const field = event.target;
+    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+        field !== document.activeElement && !field.getClientRects().length)
+      event.preventDefault();
+  }, true);
+  for (const type of ["beforeinput", "input"])
+    document.addEventListener(type, event => events.push(event), true);
+
+  const stages = [
+    [action === "undo" ? 90 : 89, "new", action === "undo" ? "historyUndo" : "historyRedo", "blocked"],
+    [66, "newb", "insertText", "typed"],
+    [90, "new", "historyUndo", "undone"],
+    [89, "newb", "historyRedo", "redone"],
+  ];
+  document.addEventListener("keyup", key => {
+    if (key.keyCode === 17) return;
+    const [code, text, type, stage] = stages.shift();
+    const blocked = stage === "blocked";
+    if (!key.isTrusted || key.keyCode !== code || old.value !== previous ||
+        fresh !== document.activeElement || fresh.value !== text ||
+        fresh.selectionStart !== text.length || fresh.selectionEnd !== text.length)
+      return report("failed-state-" + stage);
+    if (events.length !== (blocked ? 1 : 2) || events[0].type !== "beforeinput" ||
+        events[0].defaultPrevented !== blocked || (!blocked && events[1].type !== "input") ||
+        !events.every(e => e.isTrusted && e.target === (blocked ? old : fresh) && e.inputType === type))
+      return report("failed-events-" + stage + "-" + events.length);
+    events.length = 0;
+    report(stage);
+  });
+  report("ready");
+}
+
 async function dismissDialog(byEscape) {
   if ((await listDrafts()).length) throw Error();
   const prefix = "\ufeff" + "長行  \r\n".repeat(80);
@@ -873,6 +927,8 @@ async function wrappedPreview() {
 }
 
 async function run() {
+  const hidden = /^#hidden-(input|textarea)-(undo|redo)$/.exec(location.hash);
+  if (hidden) return hiddenHistory(hidden[1], hidden[2]);
   const large = /^#large-(100000|1000000|10000000)$/.exec(location.hash);
   if (large) return editLarge(Number(large[1]));
   const field = /^#field-(input|textarea|email)-(commit|cancel)$/.exec(location.hash);

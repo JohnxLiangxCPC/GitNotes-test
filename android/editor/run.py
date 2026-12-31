@@ -182,6 +182,26 @@ def field_actions(adb):
             print("PASS", mode, *expected, flush=True)
 
 
+def hidden_history(adb):
+    for tag in ("input", "textarea"):
+        for action, shortcut in (("undo", "Z"), ("redo", "Y")):
+            mode = f"hidden-{tag}-{action}"
+            pid = launch(adb, False, ime=mode)
+            expected = ["ready"]
+            require(wait_for(adb, pid, "ready") == expected, mode)
+            for key, step in ((shortcut, "blocked"), ("B", "typed"), ("Z", "undone"), ("Y", "redone")):
+                await_focus(adb, pid)
+                if key == "B":
+                    adb("shell", "input", "keyevent", "KEYCODE_B")
+                else:
+                    adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
+                expected.append(step)
+                require(wait_for(adb, pid, step) == expected, mode)
+            adb("shell", "am", "force-stop", PACKAGE)
+            require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", mode)
+            print("PASS", mode, pid, *expected, flush=True)
+
+
 def exercise(adb, apk, scenario="background"):
     require(scenario in SCENARIOS, "test scenario")
     require(adb("shell", "getprop", "ro.kernel.qemu") == "1"
@@ -209,6 +229,7 @@ def exercise(adb, apk, scenario="background"):
             return
         if scenario == "field-actions":
             field_actions(adb)
+            hidden_history(adb)
             return
         if scenario == "inspect":
             from inspect_ui import observe
