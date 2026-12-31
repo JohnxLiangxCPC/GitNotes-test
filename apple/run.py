@@ -59,6 +59,12 @@ def transport_plan():
     ]
 
 
+def field_plan():
+    return [(f"field-{tag}-{end}", ["begin-mark", "action-phonetic", "replace-mark",
+                                    "action-candidate", f"{end}-mark", "action-ended"])
+            for tag in ("input", "textarea", "email") for end in ("commit", "cancel")]
+
+
 def cancellation_plan():
     expected = TEXT.removesuffix(b"ab") + "📝".encode()
     return [
@@ -159,6 +165,9 @@ run().catch((error) => {
     js += "\n" + (ROOT / "marked.js").read_text()
     js = js.replace(entry, '    case "#cancelmarked": return cancelMarkedInput();\n' + entry)
     js += "\n" + (ROOT / "cancel.js").read_text()
+    for mode, _ in field_plan():
+        js = js.replace(entry, f'    case "#{mode}": return fieldInput("{mode}");\n' + entry)
+    js += "\n" + (ROOT / "fields.js").read_text()
     (dest / "probe.js").write_text(js)
     for name in ("editor.js", "probe.js", "driver.js"):
         print(name, sha256((dest / name).read_bytes()).hexdigest(), flush=True)
@@ -254,7 +263,7 @@ def verify(data, pid, mode, expected):
     return events == expected
 
 
-def run(device, source, merge_stall=False, clipboard=False, transport=False, marked=False):
+def run(device, source, merge_stall=False, clipboard=False, transport=False, marked=False, fields=False):
     identifier = "dev.gitnotes.test.wkview.a" + token_hex(8)
     with TemporaryDirectory() as tmp:
         app, binary = build(Path(tmp), source.resolve(), device, identifier, transport)
@@ -269,6 +278,8 @@ def run(device, source, merge_stall=False, clipboard=False, transport=False, mar
             if transport:
                 print("Transport control: composed plain text and separate decomposed marker", flush=True)
                 plan = transport_plan()
+            if fields:
+                plan = field_plan()
             for number, (mode, events) in enumerate(plan, 1):
                 nonce = token_hex(12)
                 path = directory / ("events-" + nonce + ".json")
@@ -302,6 +313,7 @@ if __name__ == "__main__":
     parser.add_argument("--transport-control", action="store_true",
                         help="Require distinct native clipboard representations and reopen the plain text")
     parser.add_argument("--marked", action="store_true", help="Drive native marked text then reopen the draft")
+    parser.add_argument("--fields", action="store_true", help="Exercise field actions during native composition")
     args = parser.parse_args()
     if args.marked and (args.disposable_clipboard or args.merge_stall):
         parser.error("Run marked input separately")
@@ -309,4 +321,7 @@ if __name__ == "__main__":
         parser.error("The control requires --disposable-clipboard")
     if args.disposable_clipboard and args.merge_stall:
         parser.error("Use a separate profile for clipboard checks")
-    run(args.device, args.assets, args.merge_stall, args.disposable_clipboard, args.transport_control, args.marked)
+    if args.fields and (args.marked or args.disposable_clipboard or args.merge_stall or args.transport_control):
+        parser.error("Run field actions separately")
+    run(args.device, args.assets, args.merge_stall, args.disposable_clipboard, args.transport_control,
+        args.marked, args.fields)

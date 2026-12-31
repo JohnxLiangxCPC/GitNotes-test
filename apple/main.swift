@@ -176,7 +176,7 @@ import AppKit
             }
             view.evaluateJavaScript("""
                 (() => {
-                    const field = document.querySelector('textarea, .cm-content');
+                    const field = document.querySelector('[data-composing-field], textarea, .cm-content');
                     if (!field) return false;
                     field.focus();
                     return document.activeElement === field;
@@ -192,7 +192,8 @@ import AppKit
             mark("recovered-\(body.count)-\(sha)")
         } else {
             mark(text)
-            if mode == "marked" || mode == "cancelmarked", let view = message.webView { compose(text, in: view) }
+            if mode == "marked" || mode == "cancelmarked" || mode.hasPrefix("field-"),
+               let view = message.webView { compose(text, in: view) }
             if mode == "clipboard", let view = message.webView {
                 clipboard(text, in: view)
             }

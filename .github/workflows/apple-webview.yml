@@ -1,7 +1,7 @@
-name: iOS immediate redo after cancelling marked text
+name: Apple WKWebView form actions during composition
 on:
   push:
-    branches: [ios-cancel-key]
+    branches: [apple-field-composition]
     paths:
       - 'android/editor/**'
       - 'apple/**'
@@ -10,20 +10,18 @@ permissions:
   contents: read
 jobs:
   webkit:
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15-intel
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {device: iphone, os: macos-15-intel}
-          - {device: ipad, os: macos-26}
+        device: [iphone, ipad, macos]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Exercise the bundled editor in WKWebView
+      - name: Activate a button while another field has marked text
         run: |
           sw_vers
           xcodebuild -version
-          python3 apple/run.py ${{ matrix.device }} android/editor --marked
+          python3 apple/run.py ${{ matrix.device }} android/editor --fields
