@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parent
 BATCH = 20
 WINDOW = 600
 ROUNDS = 6 * WINDOW
+DETACHED = ("editable", "controlled")
+KEYBOARD = ("keys", *DETACHED)
 
 
 def host(mode):
@@ -59,9 +61,9 @@ def host(mode):
     def done(webview, result, *_):
         try:
             value = webview.evaluate_javascript_finish(result)
-            if mode == "keys" and value.is_number() and value.to_double() == 0:
+            if mode in KEYBOARD and value.is_number() and value.to_double() == 0:
                 print("keys", index, flush=True)
-            elif mode != "keys":
+            elif mode not in KEYBOARD:
                 complete(value)
             else:
                 raise RuntimeError("Missing keyboard readiness")
@@ -86,7 +88,7 @@ def host(mode):
 
     view.connect("load-changed", loaded)
     view.connect("web-process-terminated", lambda *_: Gtk.main_quit())
-    if mode == "keys":
+    if mode in KEYBOARD:
         manager = view.get_user_content_manager()
         manager.connect("script-message-received::checked",
                         lambda _, result: complete(result.get_js_value()))
@@ -97,13 +99,14 @@ def host(mode):
 
 
 def batch_inputs(mode, start, expect):
-    if mode not in ("keys", "chars"):
+    if mode not in KEYBOARD and mode != "chars":
         return BATCH * 3
     count = 0
     for number in range(start, start + BATCH):
-        text = "".join(f"item{i}Round{number}" for i in range(3))
+        text = (f"note{number:04d}" if mode in DETACHED else
+                "".join(f"item{i}Round{number}" for i in range(3)))
         count += len(text)
-        if mode == "keys":
+        if mode in KEYBOARD:
             # Never type data supplied by the page. A request authorizes
             # only the next known round in this private Xvfb session.
             expect(f"keys {number}")
@@ -169,15 +172,18 @@ def exercise(mode):
                 sleep(0.1 if index else 0.5)
                 print("next", file=app.stdin, flush=True)
                 inputs += batch_inputs(mode, index, expect)
-        if inputs != (10800 if mode == "keep" else 147870):
+        if inputs != (ROUNDS * 8 if mode in DETACHED else 10800 if mode == "keep" else 147870):
             raise RuntimeError("Unexpected input count")
-        for total in range(60, ROUNDS * 3 + 1, 60):
+        depth = {"editable": ROUNDS, "controlled": 0}.get(mode, ROUNDS * 3)
+        for total in range(60, depth + 1, 60) if depth else [0]:
             print("history", file=app.stdin, flush=True)
             kind, count, focus = receive().split()
             if kind != "undo" or count != str(total) or focus not in ("body", "probe"):
                 raise RuntimeError("Unexpected undo count or focus")
+            if mode in DETACHED and focus != "probe":
+                raise RuntimeError("Removed content took focus")
         sample("after_undo")
-        print("PASS", mode, "historyUndo", total, "focus", focus, "probe unchanged", flush=True)
+        print("PASS", mode, "undo steps", total, "focus", focus, "probe unchanged", flush=True)
         print("PASS", mode, ROUNDS, inputs, flush=True)
     finally:
         app.stdin.close()
@@ -189,8 +195,8 @@ def exercise(mode):
 
 
 if __name__ == "__main__":
-    if sys.argv[-1] not in ("keep", "chars", "keys"):
-        raise SystemExit("Expected keep, chars or keys")
+    if sys.argv[-1] not in ("keep", "chars", *KEYBOARD):
+        raise SystemExit("Expected keep, chars, keys, editable or controlled")
     if sys.argv[1:-1] == ["--host"]:
         host(sys.argv[-1])
     elif len(sys.argv) == 2:

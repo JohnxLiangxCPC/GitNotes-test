@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [keep, chars, keys]
+        mode: [keep, chars, keys, editable, controlled]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -21,7 +21,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb xauth xdotool dbus-x11
-      - name: Check 3600 rounds of three fields and six idle windows
+      - name: Check 3600 rounds of editing and six idle windows
         run: xvfb-run -a dbus-run-session -- /usr/bin/python3 keyboard.py ${{ matrix.mode }}
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"

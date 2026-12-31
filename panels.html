@@ -17,17 +17,18 @@ source.hidden = true;
 source.innerHTML = "<article>" + "<div><button>Test</button><span> note.md</span></div>".repeat(40)
   + "</article><aside>" + "<label>Name <input></label>".repeat(3) + "</aside>";
 let panel, expected, rounds = 0, inputs = 0, insertions = 0;
-let probe, undos = 0;
+let probe, undos = 0, detachedDepth;
+const read = field => field.isContentEditable ? field.textContent : field.value;
 document.addEventListener("input", event => {
   if (probe) {
-    if (!event.isTrusted || event.inputType !== "historyUndo" ||
+    if (!panel || !event.isTrusted || event.inputType !== "historyUndo" ||
         event.target !== expected || event.target.value) undos = NaN;
     expected = null;
     return;
   }
   if (!expected || event.inputType !== expected.type || !event.isTrusted ||
       event.target !== expected.field || event.target !== document.activeElement ||
-      event.target.value !== expected.value ||
+      read(event.target) !== expected.value ||
       (event.inputType === "insertText" && event.data !== expected.data))
     inputs = NaN;
   else if (event.inputType === "insertText")
@@ -38,23 +39,25 @@ document.addEventListener("input", event => {
 // Start with focus in an unrelated field after the last idle measurement.
 function undoBatch() {
   if (!probe) {
-    if (inputs !== insertions || expected || !panel.hidden) throw Error("Incomplete input");
+    if (inputs !== insertions || expected || (panel ? !panel.hidden : document.querySelector("[contenteditable]")))
+      throw Error("Incomplete input");
     probe = document.createElement("input");
     probe.value = "unchanged";
     document.body.append(probe);
     probe.focus();
     if (!document.hasFocus() || document.activeElement !== probe) throw Error("Missing focus");
   }
-  const fields = panel.querySelectorAll("input");
-  for (let i = 0; i < 60; i++) {
-    expected = fields[2 - undos % 3];
+  const fields = panel?.querySelectorAll("input");
+  const depth = panel ? rounds * 3 : detachedDepth;
+  for (let i = 0; i < 60 && undos < depth; i++) {
+    if (fields) expected = fields[2 - undos % 3];
     if (!document.queryCommandEnabled("undo") || !document.execCommand("undo") ||
         expected || !Number.isInteger(undos) || probe.value !== "unchanged" ||
         (document.activeElement !== probe && document.activeElement !== document.body))
       throw Error("History or focus mismatch");
     undos++;
   }
-  if (undos === rounds * 3 && document.queryCommandEnabled("undo"))
+  if (undos === depth && document.queryCommandEnabled("undo"))
     throw Error("Unexpected additional history");
   return JSON.stringify([undos, document.activeElement === probe ? "probe" : "body"]);
 }
@@ -86,6 +89,29 @@ function focusField(field) {
 }
 
 function nextRound(mode) {
+  if (mode === "editable" || mode === "controlled") {
+    const field = document.createElement("div");
+    field.contentEditable = "true";
+    document.body.append(field);
+    const value = "note" + String(rounds).padStart(4, "0");
+    insertions += value.length;
+    detachedDepth = mode === "editable" ? rounds + 1 : 0;
+    // Compare native insertion with a plain DOM edit for the same X11 key.
+    if (mode === "controlled") field.onbeforeinput = event => {
+      if (!expected || expected.field !== field || document.activeElement !== field ||
+          !event.isTrusted || event.isComposing || !event.cancelable ||
+          event.inputType !== "insertText" || event.data !== expected.data) {
+        inputs = NaN;
+        return;
+      }
+      event.preventDefault();
+      field.textContent += event.data;
+      getSelection().collapse(field.firstChild, field.textContent.length);
+      expected = null;
+      inputs++;
+    };
+    return typeRound([field], [value]);
+  }
   const fields = openPanel();
   const values = Array.from(fields, (_, index) => "item" + index + "Round" + rounds);
   insertions += mode === "keys" || mode === "chars" ? values.join("").length : 3;
@@ -103,6 +129,12 @@ function nextRound(mode) {
 }
 
 function finishRound(fields) {
+  if (!panel) {
+    fields[0].remove();
+    if (inputs !== insertions || document.activeElement !== document.body || fields[0].isConnected)
+      throw Error("Unexpected input or cleanup");
+    return ++rounds;
+  }
   fields[2].blur();
   for (const field of fields) field.value = "";
   panel.hidden = true;
@@ -133,7 +165,7 @@ function typeRound(fields, values) {
       expected = {field, type: "insertText", data: event.key,
                   value: value.slice(0, offset + 1)};
     } else {
-      if (!code || code !== event.code || expected || field.value !== value.slice(0, offset + 1))
+      if (!code || code !== event.code || expected || read(field) !== value.slice(0, offset + 1))
         return finish(false);
       code = null;
       if (++offset < value.length) return;
