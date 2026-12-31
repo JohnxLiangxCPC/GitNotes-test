@@ -97,7 +97,6 @@ window.addEventListener("error", () => send("js error"));
     print("Editor SHA",sha256((app / "editor.js").read_bytes()).hexdigest())
     identifier = "org.example.probe" + token_hex(12)
     info = dict(CFBundleIdentifier=identifier, CFBundleExecutable="Probe", CFBundleName="Probe",
-                CFBundleURLTypes=[dict(CFBundleURLSchemes=[identifier], CFBundleTypeRole="Editor")],
                 CFBundleVersion="1", CFBundleShortVersionString="1.0", CFBundlePackageType="APPL",
                 CFBundleInfoDictionaryVersion="6.0", UIDeviceFamily=[1, 2], MinimumOSVersion="15.4",
                 UILaunchScreen={}, LSRequiresIPhoneOS=True, CFBundleSupportedPlatforms=["iPhoneSimulator"])
@@ -127,7 +126,10 @@ with installed(device, identifier, app) as (udid, folder):
                 while not (folder / name).exists():
                     if (folder / "failure").exists():
                         raise RuntimeError((folder / "failure").read_text()[:120])
-                    require(monotonic() < end, name + " timed out")
+                    if monotonic() >= end:
+                        marks = ("beforeSwitch", "background", "active", "edit", "reopen")
+                        received = [mark for mark in marks if (folder / mark).exists()]
+                        raise RuntimeError(f"{name} timed out after {received}")
                     sleep(.2)
                 require(int((folder / name).read_text()) == pid, "Wrong PID at " + name)
                 print("Received", device, name, pid, flush=True)
@@ -137,9 +139,13 @@ with installed(device, identifier, app) as (udid, folder):
                 sim("launch", udid, "com.apple.Preferences", timeout=180)
                 receipt("background")
                 require(not (folder / "edit").exists(), "Finished before return")
-                # Open the unique test URL without issuing another process launch.
-                sim("openurl", udid, identifier + "://resume", timeout=180)
-                receipt("link")
+                # Do not replay the edit arguments. A cold start has no valid mode.
+                # The native didBecomeActive receipt must come from the original PID.
+                reply = sim("launch", udid, identifier, timeout=180)
+                print("Activation", device, reply.replace(identifier, "probe")[:120], flush=True)
+                reported = re.fullmatch(re.escape(identifier) + r": ([1-9][0-9]*)", reply)
+                if reported:
+                    require(int(reported[1]) == pid, "App restarted on resume")
                 receipt("active")
                 print("Background and return", device, pid, flush=True)
             receipt(mode)

@@ -183,13 +183,6 @@ import WebKit
 final class Delegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     let fixture = Fixture()
-    func application(_ application: UIApplication, open url: URL,
-                     options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        guard let identifier = Bundle.main.bundleIdentifier,
-              url.absoluteString == identifier + "://resume" else { return false }
-        fixture.save("link", String(ProcessInfo.processInfo.processIdentifier))
-        return true
-    }
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let win = UIWindow(frame: UIScreen.main.bounds)
