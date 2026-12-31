@@ -15,8 +15,10 @@ IME_FINISH = {"ime": "saved-2", "ime-focus": "saved-2",
               "ime-cancel": "restored-selection", "ime-stop": "held-candidate"}
 LARGE = {f"large-{size}": size for size in (100_000, 1_000_000, 10_000_000)}
 DISMISS = {"dismiss-escape": "KEYCODE_ESCAPE", "dismiss-button": "KEYCODE_ENTER"}
+HIDDEN = {f"hidden-{tag}-{action}": key for tag in ("input", "textarea")
+          for action, key in (("undo", "Z"), ("redo", "Y"))}
 SCENARIOS = ("inspect", "background", "quota-close", "quota-retry", "merge", "merge-stall",
-             "clipboard", "field-actions", "wrapped", *IME_FINISH, *LARGE, *DISMISS)
+             "clipboard", "field-actions", "wrapped", *IME_FINISH, *LARGE, *DISMISS, *HIDDEN)
 
 
 def receipt(data):
@@ -182,24 +184,21 @@ def field_actions(adb):
             print("PASS", mode, *expected, flush=True)
 
 
-def hidden_history(adb):
-    for tag in ("input", "textarea"):
-        for action, shortcut in (("undo", "Z"), ("redo", "Y")):
-            mode = f"hidden-{tag}-{action}"
-            pid = launch(adb, False, ime=mode)
-            expected = ["ready"]
-            require(wait_for(adb, pid, "ready") == expected, mode)
-            for key, step in ((shortcut, "blocked"), ("B", "typed"), ("Z", "undone"), ("Y", "redone")):
-                await_focus(adb, pid)
-                if key == "B":
-                    adb("shell", "input", "keyevent", "KEYCODE_B")
-                else:
-                    adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
-                expected.append(step)
-                require(wait_for(adb, pid, step) == expected, mode)
-            adb("shell", "am", "force-stop", PACKAGE)
-            require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", mode)
-            print("PASS", mode, pid, *expected, flush=True)
+def hidden_history(adb, mode):
+    pid = launch(adb, False, ime=mode)
+    expected = ["ready"]
+    require(wait_for(adb, pid, "ready") == expected, mode)
+    for key, step in ((HIDDEN[mode], "blocked"), ("B", "typed"), ("Z", "undone"), ("Y", "redone")):
+        await_focus(adb, pid)
+        if key == "B":
+            adb("shell", "input", "keyevent", "KEYCODE_B")
+        else:
+            adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
+        expected.append(step)
+        require(wait_for(adb, pid, step) == expected, mode)
+    adb("shell", "am", "force-stop", PACKAGE)
+    require(adb("shell", f"pidof {PACKAGE}; echo status=$?") == "status=1", mode)
+    print("PASS", mode, pid, *expected, flush=True)
 
 
 def exercise(adb, apk, scenario="background"):
@@ -229,7 +228,9 @@ def exercise(adb, apk, scenario="background"):
             return
         if scenario == "field-actions":
             field_actions(adb)
-            hidden_history(adb)
+            return
+        if scenario in HIDDEN:
+            hidden_history(adb, scenario)
             return
         if scenario == "inspect":
             from inspect_ui import observe

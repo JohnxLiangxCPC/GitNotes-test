@@ -793,14 +793,20 @@ async function hiddenHistory(tag, action) {
     if (key.keyCode === 17) return;
     const [code, text, type, stage] = stages.shift();
     const blocked = stage === "blocked";
+    const trace = events.slice(0, 3).map(e =>
+      (e.type === "beforeinput" ? "b" : "i") +
+      (e.target === old ? "old" : e.target === fresh ? "new" : "other") +
+      Number(e.defaultPrevented)).join("-");
     if (!key.isTrusted || key.keyCode !== code || old.value !== previous ||
         fresh !== document.activeElement || fresh.value !== text ||
         fresh.selectionStart !== text.length || fresh.selectionEnd !== text.length)
-      return report("failed-state-" + stage);
+      return report(["failed-state", stage, key.keyCode, +key.isTrusted, +(old.value === previous),
+        +(fresh === document.activeElement), +(fresh.value === text),
+        fresh.selectionStart, fresh.selectionEnd, trace].join("-"));
     if (events.length !== (blocked ? 1 : 2) || events[0].type !== "beforeinput" ||
         events[0].defaultPrevented !== blocked || (!blocked && events[1].type !== "input") ||
         !events.every(e => e.isTrusted && e.target === (blocked ? old : fresh) && e.inputType === type))
-      return report("failed-events-" + stage + "-" + events.length);
+      return report(["failed-events", stage, events.length, trace].join("-"));
     events.length = 0;
     report(stage);
   });
