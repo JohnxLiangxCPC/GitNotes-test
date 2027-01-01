@@ -1,0 +1,24 @@
+name: Chromium folder picker
+on:
+  push:
+    branches: [chromium-folder-picker]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  directory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check folder selection at compact and tablet widths
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          source "$RUNNER_TEMP/ui/bin/activate"
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+          python picker.py
