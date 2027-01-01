@@ -21,3 +21,11 @@ jobs:
           python-version: "3.12"
       - run: ssh -V
       - run: python scripts/test-verify-download.py -v
+      - uses: actions/setup-java@v5
+        if: runner.os != 'Windows'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check recovery with a disposable PKCS12 backup
+        if: runner.os != 'Windows'
+        run: python scripts/test-android-keystore.py -v
