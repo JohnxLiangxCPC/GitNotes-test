@@ -1,6 +1,5 @@
 """Exercise native directory enumeration with a small modal viewport."""
 from pathlib import Path
-import shutil
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
@@ -43,7 +42,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as driver:
     (root / "day 2.md").write_text("2")
     failed = []
     for mode, launch in [
-        ("runner default", {"executable_path": shutil.which("chromium")}),
+        ("bundled shell", {}),
         ("bundled full", {"channel": "chromium"}),
     ]:
         with driver.chromium.launch(**launch) as browser:
