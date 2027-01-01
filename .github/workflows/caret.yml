@@ -1,0 +1,23 @@
+name: Chromium textarea geometry
+on:
+  push:
+    branches: [chromium-caret-geometry]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  caret:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure a wrapped selection in the runner's Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          source "$RUNNER_TEMP/ui/bin/activate"
+          python -m pip install playwright==1.62.0
+          python caret.py
