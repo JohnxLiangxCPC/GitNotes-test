@@ -1,5 +1,6 @@
 """Build two standalone, same-version synthetic WebView2 clients on a fresh runner."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import json
 import os
 import sys
@@ -35,15 +36,29 @@ if __name__ == "__main__":
                   build={"frontendDist": "../www"}, app={"withGlobalTauri": True, "windows": [{"title":"Storage"}]},
                   bundle={"icon":["icons/icon.ico"], "windows":{"nsis":{"installMode":"currentUser"}}})
     Path("src-tauri/tauri.conf.json").write_text(json.dumps(config))
-    Path("www").mkdir()
-    target = "x86_64-pc-windows-gnu"
-    for label in ("FIRST", "SECOND"):
-        page = Path("fixture.html").read_text(encoding="utf-8").replace("FIRST", label)
-        Path("www/index.html").write_text(page, encoding="utf-8")
-        Path("src-tauri/build.rs").write_text("fn main() { tauri_build::build() } // " + label)
-        subprocess.run(["cargo", "build", "--manifest-path", "src-tauri/Cargo.toml", "--release",
-                        "--features", "tauri/custom-protocol", "--target", target], check=True)
-        subprocess.run([*cli, "bundle", "--target", target, "--bundles", "nsis", "--ci"], check=True)
-        setup, = (Path("src-tauri/target") / target / "release/bundle/nsis").glob("*-setup.exe")
-        shutil.copyfile(setup, label + ".exe")
+    with TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as temp:
+        root = Path(temp).resolve()
+        (root / "ui").mkdir()
+        relative = Path(os.path.relpath(root / "ui", "src-tauri")).as_posix()
+        overlay = {"build": {"frontendDist": relative},
+                   "app": {"security": {"capabilities": [{
+                       "identifier": "status", "webviews": ["main"],
+                       "permissions": ["core:window:allow-set-title"]
+                   }]}}}
+        options = root / "stage.json"
+        options.write_text(json.dumps(overlay), encoding="utf-8")
+        for label in ("FIRST", "SECOND"):
+            page = Path("fixture.html").read_text(encoding="utf-8").replace("FIRST", label)
+            (root / "ui/index.html").write_text(page, encoding="utf-8")
+            (root / "ui/signal.js").write_text(
+                'window.ready = () => window.__TAURI_INTERNALS__.invoke("plugin:window|set_title",'
+                '{label:"main",value:"Storage complete"});')
+            Path("src-tauri/build.rs").write_text("fn main() { tauri_build::build() } // " + label)
+            subprocess.run([*cli, "build", "--debug", "--no-bundle", "--config", options], check=True)
+            debug = Path("src-tauri/target/debug")
+            if b"/signal.js" not in (debug / "storage-exercise.exe").read_bytes():
+                raise RuntimeError("Missing staged script")
+            subprocess.run([*cli, "bundle", "--debug", "--bundles", "nsis", "--ci"], check=True)
+            setup, = (debug / "bundle/nsis").glob("*-setup.exe")
+            shutil.copyfile(setup, label + ".exe")
     assert Path("FIRST.exe").read_bytes() != Path("SECOND.exe").read_bytes()

@@ -23,7 +23,30 @@ def test(folder):
     def exercise(label, phase, before, after):
         print("launch", label, phase, flush=True)
         assert not receipt.exists()
-        subprocess.run([app], env={**os.environ, "EXERCISE_PHASE": phase}, timeout=50, check=True)
+        with subprocess.Popen([app], env={**os.environ, "EXERCISE_PHASE": phase},
+                              creationflags=subprocess.CREATE_NO_WINDOW) as process:
+            try:
+                # Use only the launched process and its synthetic completion title.
+                wait = f"""
+                $p = Get-Process -Id {process.pid} -ErrorAction Stop
+                $end = [DateTime]::UtcNow.AddSeconds(45)
+                do {{
+                    $p.Refresh()
+                    if ($p.HasExited) {{ throw 'Unexpected exit' }}
+                    if ($p.MainWindowTitle -eq 'Storage complete') {{
+                        if (!$p.CloseMainWindow()) {{ throw 'Cannot close window' }}
+                        exit 0
+                    }}
+                    Start-Sleep -Milliseconds 100
+                }} while ([DateTime]::UtcNow -lt $end)
+                throw 'No WebView2 completion signal'
+                """
+                subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", wait],
+                               check=True, timeout=60)
+                assert process.wait(timeout=20) == 0
+            finally:
+                if process.poll() is None:
+                    process.kill()
         result = json.loads(receipt.read_text(encoding="utf-8"))
         receipt.unlink()
         assert len(result) == 6, result
@@ -39,7 +62,7 @@ def test(folder):
 
     try:
         silent(Path("FIRST.exe").resolve(), "/D=", folder)
-        assert app.is_file() and (folder / "WebView2Loader.dll").is_file()
+        assert app.is_file()
         previous = sha256(app.read_bytes()).digest()
         exercise("FIRST", "write", None, first)
         exercise("FIRST", "read", first, first)

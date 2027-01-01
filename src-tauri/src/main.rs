@@ -7,13 +7,11 @@ fn phase() -> String {
 }
 
 #[tauri::command]
-fn receipt(app: tauri::AppHandle, value: String) {
+fn receipt(value: String) {
     let mut file =
         std::fs::File::create_new(std::env::current_exe().unwrap().with_extension("json")).unwrap();
     file.write_all(value.as_bytes()).unwrap();
     file.sync_all().unwrap();
-    drop(file);
-    app.exit(0);
 }
 
 fn main() {

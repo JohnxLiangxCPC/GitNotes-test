@@ -1,6 +1,7 @@
 <!doctype html>
 <meta charset="UTF-8">
 <label>練習 <input id="example" value="甲🌱"></label>
+<script src="/signal.js"></script>
 <script>
 const label = "FIRST";
 const { invoke } = window.__TAURI__.core;
@@ -34,5 +35,6 @@ function request(q) {
   db.close();
   await invoke("receipt", { value: JSON.stringify([label, phase, location.origin,
     navigator.userAgent, before ?? null, after ?? null]) });
+  await window.ready();
 })().catch(e => invoke("receipt", { value: JSON.stringify([label, String(e)]) }));
 </script>
