@@ -62,6 +62,7 @@ public final class Check extends Activity {
                 view.destroy();
                 android.widget.TextView panel = new android.widget.TextView(Check.this);
                 panel.setText("renderer stopped " + android.os.Process.myPid());
+                panel.setOnClickListener(v -> finish());
                 setContentView(panel);
                 panel.post(() -> {
                     if (panel.isAttachedToWindow())
@@ -190,6 +191,12 @@ public final class Check extends Activity {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (isFinishing() && getIntent().getBooleanExtra("interrupt", false))
+            Log.i("StorageProbe", "closed " + android.os.Process.myPid());
     }
 
     @Override public void onCreate(Bundle state) {

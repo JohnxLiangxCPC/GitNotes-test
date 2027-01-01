@@ -48,13 +48,19 @@ system = shell("pm", "list", "packages", "-s", "documentsui").splitlines()
 documents, = [p for p in ("com.android.documentsui", "com.google.android.documentsui") if "package:" + p in system]
 print("Page size", shell("getconf", "PAGE_SIZE"), flush=True)
 
-def receipt(pid, expected):
+def receipt(pid, expected, *, reopened=False):
     for _ in range(90):
         logs = shell("logcat", "-d", "-v", "raw", "-s", "StorageProbe:I")
-        found = re.search(r"^" + pid + r" ([0-9.]+) (.*)$", logs, re.M)
-        if found:
-            assert found[2] == expected, found[2]
-            print('WebView', found[1], 'PID', pid, expected, flush=True)
+        if reopened:
+            # The initial read has the same PID and digest. Only a fresh result counts.
+            before, logs = re.split(r"^closed " + pid + r"$", logs, flags=re.M)
+            assert [line.split(" ", 2)[2] for line in before.splitlines()
+                    if line.startswith(pid + " ")] == [expected]
+        matches = re.findall(r"^" + pid + r" ([0-9.]+) (.*)$", logs, re.M)
+        if matches:
+            (version, result), = matches
+            assert result == expected, result
+            print('WebView', version, 'PID', pid, expected, flush=True)
             return
         sleep(.4)
     raise RuntimeError("Missing WebView receipt")
@@ -136,9 +142,12 @@ def check_fallback(package, pid, expected):
         if not nodes and not waited:
             waited = wait_for_system(focused_window())
             continue
-        if not any(n.get("class") == "android.widget.TextView" and n.get("text") == "renderer stopped " + pid
-                   and n.get("enabled") == "true" for n in nodes):
+        panels = [n for n in nodes if n.get("class") == "android.widget.TextView"
+                  and n.get("text") == "renderer stopped " + pid and n.get("enabled") == "true"
+                  and n.get("clickable") == "true"]
+        if not panels:
             continue
+        panel, = panels
         assert not any(n.get("class") == "android.webkit.WebView" for n in nodes)
         assert shell("pidof", package) == pid
         logs = shell("logcat", "-d", "-v", "raw", "-s", "StorageProbe:I").splitlines()
@@ -146,7 +155,28 @@ def check_fallback(package, pid, expected):
             assert logs.count(label + pid) == 1
         assert [s.split(" ", 2)[2] for s in logs if s.startswith(pid + " ")] == [expected]
         print("PASS renderer stopped mid-write, host survived", package, pid, flush=True)
-        return
+        return panel
+
+
+def close_and_reopen(package, pid, expected, panel):
+    x, y, right, bottom = map(int, re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
+                                                panel.get("bounds", "")).groups())
+    assert x < right and y < bottom and shell("pidof", package) == pid
+    assert " " + package + "/" in focused_window()
+    shell("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+    for _ in range(60):
+        if "closed " + pid in shell("logcat", "-d", "-v", "raw", "-s", "StorageProbe:I").splitlines():
+            break
+        sleep(.25)
+    else:
+        raise RuntimeError("Interrupted activity did not finish")
+    assert shell("pidof", package) == pid
+    start = shell("am", "start", "-W", "-n", package + activity)
+    assert "Status: ok" in start, start
+    receipt(pid, expected, reopened=True)
+    assert shell("pidof", package) == pid and " " + package + "/" in focused_window()
+    check_session(shell, server)
+    print("PASS same-process recovery after closing native fallback", package, pid, flush=True)
 
 
 def select(package, filename, expected, internal=False, *, interrupt=False):
@@ -271,7 +301,8 @@ def save_zip(package, internal=False):
     return filename, path, archive
 
 
-def observe(package, name, rejection=None, *, interrupt=False, reinstall=False):
+def observe(package, name, rejection=None, *, interrupt=False, reinstall=False, warm=False):
+    assert not warm or (interrupt and name is None)
     abi = expected_abi(package)
     nonce = seeds[package]
     raw = note(package)
@@ -349,7 +380,9 @@ def observe(package, name, rejection=None, *, interrupt=False, reinstall=False):
           "active APK", sha256(installed[package]).hexdigest()[:12], flush=True)
     receipt(pid, expected)
     if interrupt:
-        check_fallback(package, pid, expected)
+        panel = check_fallback(package, pid, expected)
+        if warm:
+            close_and_reopen(package, pid, expected, panel)
     shell("am", "force-stop", package)
     return expected
 
@@ -376,6 +409,7 @@ for name, rejection in [("baseline", None), ("equal", None),
         interrupt_and_reopen(primary)
     expected = observe(primary, name, rejection)
 interrupt_and_upgrade(primary, "current", "latest")
+assert observe(primary, None, interrupt=True, warm=True) == expected
 package = primary
 uid = owners_by_package[primary][0]
 
