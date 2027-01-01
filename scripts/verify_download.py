@@ -1,8 +1,11 @@
 """Verify an OpenSSH-signed checksum list before checking selected downloads."""
 
+from contextlib import ExitStack
 from hashlib import file_digest, sha256
+import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -39,8 +42,31 @@ def verify_manifest(manifest, policy_sha256, identity, namespace, *, manifest_sh
 
 
 def verify_download(path, hashes):
-    if path.name not in hashes or path.is_symlink() or not path.is_file():
-        raise ValueError("Expected a listed regular file with its original name")
-    with path.open("rb") as stream:
-        if file_digest(stream, "sha256").hexdigest() != hashes[path.name]:
-            raise ValueError("Download does not match signed checksum")
+    verify_downloads([path], hashes)
+
+
+def verify_downloads(paths, hashes):
+    """Keep each file open and recheck the full set before reporting success."""
+    def stamp(info):
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("Expected a regular download")
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    def check(path, stream, initial):
+        if stamp(os.fstat(stream.fileno())) != initial or stamp(path.lstat()) != initial:
+            raise ValueError("Download changed during verification")
+
+    with ExitStack() as stack:
+        files = []
+        for path in paths:
+            if path.name not in hashes:
+                raise ValueError("Expected a listed regular file with its original name")
+            initial = stamp(path.lstat())
+            stream = stack.enter_context(path.open("rb"))
+            check(path, stream, initial)
+            files.append((path, stream, initial))
+        for path, stream, _ in files:
+            if file_digest(stream, "sha256").hexdigest() != hashes[path.name]:
+                raise ValueError("Download does not match signed checksum")
+        for entry in files:
+            check(*entry)

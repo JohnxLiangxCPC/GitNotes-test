@@ -1,14 +1,15 @@
 """Use a temporary test signer. No published keys, packages or network."""
 
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import os
 from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from verify_download import verify_download, verify_manifest
+from verify_download import verify_download, verify_downloads, verify_manifest
 from verify_signer_backup import verify_backup
 
 
@@ -145,6 +146,62 @@ class DownloadTests(unittest.TestCase):
         self.file.write_bytes(b"changed")
         with self.assertRaises(ValueError):
             verify_download(self.file, hashes)
+
+    def test_changed_after_last_read_is_not_verified(self):
+        self.sign(self.row)
+        hashes = self.verify()
+
+        def finish(stream, algorithm):
+            result = file_digest(stream, algorithm)
+            with self.file.open("ab") as output:
+                output.write(b"late write")
+            return result
+
+        with patch("verify_download.file_digest", finish), self.assertRaisesRegex(ValueError, "changed"):
+            verify_download(self.file, hashes)
+
+    def test_replacement_with_same_size_and_mtime_is_not_verified(self):
+        self.sign(self.row)
+        hashes = self.verify()
+        before = self.file.stat()
+        other = self.file.with_name("replacement")
+        other.write_bytes(self.file.read_bytes())
+        os.utime(other, ns=(before.st_atime_ns, before.st_mtime_ns))
+        original = Path.open
+
+        def replace(path, *args, **kwargs):
+            if path == self.file:
+                other.replace(path)
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "open", replace), self.assertRaisesRegex(ValueError, "changed"):
+            verify_download(self.file, hashes)
+
+    def test_check_all_files_again_after_last_digest(self):
+        second = self.file.with_name("second.zip")
+        second.write_bytes(self.file.read_bytes())
+        self.sign(self.row + self.row.replace(b"Example-1.zip", b"second.zip"))
+        hashes = self.verify()
+        paths = [self.file, second]
+        verify_downloads(paths, hashes)
+
+        def finish(stream, algorithm):
+            result = file_digest(stream, algorithm)
+            if Path(stream.name) == second:
+                with self.file.open("ab") as output:
+                    output.write(b"late write")
+            return result
+
+        with patch("verify_download.file_digest", finish), self.assertRaisesRegex(ValueError, "changed"):
+            verify_downloads(paths, hashes)
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX links")
+    def test_symlink_to_correct_bytes_is_not_a_regular_download(self):
+        self.sign(self.row)
+        source = self.file.rename(self.file.with_name("original.zip"))
+        self.file.symlink_to(source)
+        with self.assertRaisesRegex(ValueError, "regular"):
+            verify_download(self.file, self.verify())
 
     def test_signature_covers_exact_bytes(self):
         self.sign(self.row)
