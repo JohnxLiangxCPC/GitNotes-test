@@ -44,7 +44,7 @@ XML
   "$tools/zipalign" -P 16 -f 4 "unsigned-$name.apk" "aligned-$name.apk"
   "$tools/apksigner" sign --ks "$alias.p12" --ks-pass pass:android --out "$name.apk" "aligned-$name.apk"
 }
-current=1010
+current=1011
 build baseline 1000 first false
 build equal 1000 first false
 build newer 1001 first false
