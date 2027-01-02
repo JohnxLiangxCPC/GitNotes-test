@@ -218,7 +218,7 @@ def select(package, filename, expected, internal=False, *, interrupt=False):
         return False
 
     absent = caller_absent()
-    sent = roots = False
+    sent = roots = waited = False
     backs = 0
     labels, packages = [], set()
     for _ in range(30):
@@ -255,10 +255,13 @@ def select(package, filename, expected, internal=False, *, interrupt=False):
         nodes = [n for n in tree.iter("node") if n.get("package") == documents and n.get("enabled") == "true"]
         labels = [n.get("text") or n.get("content-desc") for n in nodes]
         if not nodes or expected == "cancelled" or interrupt:
-            focus = [line.strip() for line in shell("dumpsys", "window").splitlines()
-                     if "mCurrentFocus=" in line]
-            if not nodes or len(focus) != 1 or " " + documents + "/" not in focus[0]:
-                labels = focus + [n.get("resource-id") for n in tree.iter("node") if n.get("resource-id")][:12]
+            focus = focused_window()
+            if not nodes or " " + documents + "/" not in focus:
+                # A system ANR may cover DocumentsUI. Never count Wait as a
+                # picker action or reuse the obscured hierarchy for a tap.
+                if not waited and not sent:
+                    waited = wait_for_system(focus)
+                labels = [anr_process(focus)] + [n.get("resource-id") for n in tree.iter("node") if n.get("resource-id")][:12]
                 continue
         if interrupt and not absent:
             # Reclaim only the background fixture. Force-stop would destroy
