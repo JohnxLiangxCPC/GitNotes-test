@@ -23,8 +23,13 @@ if [[ ! -w /dev/kvm ]]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
 emulator -accel-check
+cores=2
+if [[ "$api" == 35 && $(nproc) -ge 4 ]]; then
+  cores=4
+fi
+echo "AVD CPU cores: $cores"
 emulator -avd storage -no-window -no-audio -no-metrics -no-snapshot -gpu swiftshader_indirect \
-    -no-boot-anim -memory 4096 -cores 2 -skin 720x1280 -accel on -port 5580 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+    -no-boot-anim -memory 4096 -cores "$cores" -skin 720x1280 -accel on -port 5580 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 device=(adb -s emulator-5580)
 cleanup() {

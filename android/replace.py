@@ -89,12 +89,19 @@ def focused_window():
     return focus[0] if len(focus) == 1 else ""
 
 
+def anr_process(focus):
+    # Never print arbitrary window titles or the UI hierarchy.
+    process = re.fullmatch(r"Window\{[\da-fA-F]+ u0 Application Not Responding: "
+                           r"((?:com\.android|com\.google\.android|dev\.example)\.[\w.:]+)\}", focus)
+    return process[1] if process else "unclassified"
+
+
 def wait_for_system(focus):
     # Only the disposable AVD's launcher or System UI may block the fixture.
     match = re.fullmatch(r"Window\{[\da-fA-F]+ u0 Application Not Responding: com\.android\.(launcher3|systemui)\}", focus)
     if not match:
         if "Application Not Responding" in focus:
-            raise RuntimeError("Unexpected ANR during native fallback")
+            raise RuntimeError(f"Unexpected ANR during native fallback: {anr_process(focus)}")
         return False
     tree = hierarchy()
     if tree is None:
@@ -400,6 +407,17 @@ def interrupt_and_upgrade(package, update, rollback):
     assert observe(package, rollback, "INSTALL_FAILED_VERSION_DOWNGRADE") == before
     print("PASS first recovery after interrupted write and upgrade", package, update, flush=True)
 
+
+if sys.argv[2] == "35":
+    # Boot completion can precede a responsive launcher on a fresh AVD.
+    home = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
+                 "-c", "android.intent.category.HOME")
+    if "Status: ok" not in home:
+        raise RuntimeError("AVD home activity did not start")
+    check_session(shell, server)
+    focus = focused_window()
+    if "Application Not Responding" in focus:
+        raise RuntimeError(f"ANR before the first fixture launch: {anr_process(focus)}")
 
 for name, rejection in [("baseline", None), ("equal", None),
                         ("older", "INSTALL_FAILED_VERSION_DOWNGRADE"),
