@@ -61,6 +61,7 @@ jobs:
         with:
           node-version: 24
       - run: node tests/fetch-recovery.mjs
+      - run: node tests/path-filter.mjs
 
   # Run the reviewed public fixtures from this repository at fixed revisions.
   signatures:
