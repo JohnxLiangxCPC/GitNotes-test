@@ -59,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 5800b0c0dd67e2c9789f1a166008acf02f06a740 # verify-downloads
+          ref: 75ad92174165ab8571d888465bd07b584943c80f # verify-downloads
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
