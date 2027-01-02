@@ -62,6 +62,8 @@ jobs:
           node-version: 24
       - run: node tests/fetch-recovery.mjs
       - run: node tests/path-filter.mjs
+      - name: Check read-only synchronization against local Git repositories
+        run: python3 scripts/test-read-only-sync.py -v
 
   # Run the reviewed public fixtures from this repository at fixed revisions.
   signatures:
