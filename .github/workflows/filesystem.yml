@@ -94,7 +94,7 @@ jobs:
         run: python scripts/test-android-keystore.py -v
 
   chromium:
-    name: Folder selection and native caret geometry
+    name: Folder selection, caret geometry and login scope
     if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'chromium'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -109,7 +109,18 @@ jobs:
           ref: 6f805cfdd40c51a5837f681ab326a6b9d99424a8 # chromium-caret-geometry
           path: caret
           persist-credentials: false
-      - name: Check compact widths and wrapped selections
+      - uses: actions/checkout@v6
+        with:
+          path: login
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            src/watchLoginScope.ts
+            tests/login-scope.py
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check compact widths, wrapped selections and login cleanup
         run: |
           python3 -m venv "$RUNNER_TEMP/ui"
           source "$RUNNER_TEMP/ui/bin/activate"
@@ -117,6 +128,7 @@ jobs:
           python -m playwright install --with-deps chromium
           python picker/picker.py
           python caret/caret.py
+          python login/tests/login-scope.py
 
   windows:
     name: Installed WebView2 upgrade
