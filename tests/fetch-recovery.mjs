@@ -9,7 +9,12 @@ const timeout = {
   disconnected: false,
   now: 9000,
 };
-const stopped = { idle: false, resume: false, reason: undefined };
+const stopped = {
+  idle: false,
+  resume: false,
+  reason: undefined,
+  reviewUpload: false,
+};
 
 test("an unchecked save retains its original fetch deadline without upload consent", () => {
   const pendingDeadline = pendingIdleDeadline(500, 100, 120);
@@ -52,6 +57,37 @@ test("manual stops take priority over background and network events", () => {
   }
 });
 
+test("a terminal HTTPS timeout sends the pending upload to manual review", () => {
+  const upload = { ...timeout, upload: "https" };
+  for (const pendingDeadline of [undefined, timeout.now, timeout.now - 1]) {
+    assert.deepEqual(fetchRecovery({ ...upload, pendingDeadline }), {
+      ...stopped,
+      reviewUpload: true,
+    });
+  }
+  for (const extra of [
+    { pendingDeadline: timeout.now + 1 },
+    { disconnected: true },
+    { hidden: true },
+  ]) {
+    const result = fetchRecovery({ ...upload, ...extra });
+    assert.equal(result.idle, true);
+    assert.equal(result.reviewUpload, false);
+  }
+  assert.deepEqual(fetchRecovery({ ...timeout, upload: "ssh" }), stopped);
+  for (const protocol of ["https", "ssh"]) {
+    assert.deepEqual(
+      fetchRecovery({
+        ...timeout,
+        upload: protocol,
+        disconnected: true,
+        manual: true,
+      }),
+      { ...stopped, reviewUpload: true },
+    );
+  }
+});
+
 test("lost connectivity and missed resumes have distinct schedules", () => {
   const disconnected = { ...timeout, disconnected: true };
   assert.deepEqual(fetchRecovery(disconnected), { ...stopped, idle: true });
@@ -62,8 +98,8 @@ test("lost connectivity and missed resumes have distinct schedules", () => {
   });
   const cancelled = { ...timeout, failure: "已取消傳輸", cancelReason: "wifi" };
   assert.deepEqual(fetchRecovery(cancelled), {
+    ...stopped,
     idle: true,
-    resume: false,
     reason: "wifi",
   });
 });

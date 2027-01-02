@@ -15,6 +15,7 @@ export function fetchRecovery(job: {
   cancelReason?: string;
   hidden: boolean;
   disconnected: boolean;
+  upload?: "https" | "ssh";
   pendingDeadline?: number;
   now: number;
 }) {
@@ -25,9 +26,18 @@ export function fetchRecovery(job: {
   const resume = job.hidden && (!!reason || timeout);
   const beforeIdle =
     job.pendingDeadline !== undefined && job.now < job.pendingDeadline;
+  const idle =
+    !!reason || resume || (timeout && (job.disconnected || beforeIdle));
+  // Once we direct the user to manual review, a later resume may fetch,
+  // but cannot publish the same save. SSH timeouts revoke the agent grant.
+  const reviewUpload =
+    job.failure === "傳輸中斷或逾時" &&
+    job.upload !== undefined &&
+    (job.manual || (job.upload === "https" && !idle));
   return {
     reason,
     resume,
-    idle: !!reason || resume || (timeout && (job.disconnected || beforeIdle)),
+    idle,
+    reviewUpload,
   };
 }
