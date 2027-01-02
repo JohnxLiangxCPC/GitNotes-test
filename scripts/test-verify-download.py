@@ -147,6 +147,23 @@ class DownloadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_download(self.file, hashes)
 
+    @unittest.skipUnless(os.name == "nt", "Windows file metadata")
+    def test_new_downloads_keep_identity_on_open(self):
+        fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        payload = self.file.read_bytes()
+        for i in range(256):
+            path = self.file.with_name(f"fresh-{i}.zip")
+            path.write_bytes(payload)
+            before = path.lstat()
+            with path.open("rb") as stream:
+                opened = os.fstat(stream.fileno())
+                after = path.lstat()
+                for name in fields:
+                    values = [getattr(record, name) for record in (before, opened, after)]
+                    if len(set(values)) != 1:
+                        self.fail(f"file {i}, {name}: path, handle, path = {values}")
+            verify_download(path, {path.name: sha256(payload).hexdigest()})
+
     def test_changed_after_last_read_is_not_verified(self):
         self.sign(self.row)
         hashes = self.verify()
