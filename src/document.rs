@@ -1,4 +1,7 @@
-use crate::{pending_file::PendingFile, stable_file::Stamp};
+use crate::{
+    pending_file::PendingFile,
+    stable_file::{FileIdentity, Stamp},
+};
 use same_file::Handle;
 use std::{
     fs,
@@ -26,10 +29,10 @@ pub struct Document {
     written_revision: Option<u32>,
 }
 
-// Keep the original handle and bytes together. An in-flight check can
+// Keep the original identity and bytes together. An in-flight check can
 // retain both across a save without copying the text or granting write access.
 struct SavedFile {
-    identity: Handle,
+    identity: FileIdentity,
     text: String,
 }
 
@@ -106,7 +109,7 @@ impl SavedFile {
         // A writer can change an already compared prefix while we read the
         // remainder. Validate the file version even after a byte-for-byte match.
         let (_, matched) = stamp.open_checked(path, |current| {
-            if current != &self.identity {
+            if !self.identity.matches(current)? {
                 return Ok(false);
             }
             compare(current.as_file(), self.text.as_bytes())
@@ -123,7 +126,7 @@ impl SavedFile {
         }
         // A permission bit can warn before a save. Actual access is still
         // checked at write time, including ACLs and directory permissions.
-        if self.identity.as_file().metadata()?.permissions().readonly() {
+        if self.identity.permissions(path)?.readonly() {
             return Ok(DiskStatus::ReadOnly);
         }
         Ok(DiskStatus::Unchanged)
@@ -165,7 +168,7 @@ impl Document {
             path,
             parent_identity,
             original: Arc::new(SavedFile {
-                identity,
+                identity: FileIdentity::movable(identity)?,
                 text: saved,
             }),
             workspace: None,
@@ -204,7 +207,7 @@ impl Document {
     }
 
     pub(crate) fn same_file_as(&self, path: &Path) -> io::Result<bool> {
-        Ok(Handle::from_path(path)? == self.original.identity)
+        self.original.identity.matches(&Handle::from_path(path)?)
     }
 
     pub(crate) fn ensure_file(&self) -> io::Result<()> {
@@ -229,7 +232,7 @@ impl Document {
 
     fn writable_permissions(&self) -> io::Result<fs::Permissions> {
         self.ensure_file()?;
-        let permissions = self.original.identity.as_file().metadata()?.permissions();
+        let permissions = self.original.identity.permissions(&self.path)?;
         if permissions.readonly() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -238,7 +241,11 @@ impl Document {
         }
         // Directory access alone can allow replacement of an unwritable file.
         let access = fs::OpenOptions::new().write(true).open(&self.path)?;
-        if Handle::from_file(access)? != self.original.identity {
+        if !self
+            .original
+            .identity
+            .matches(&Handle::from_file(access)?)?
+        {
             return Err(io::Error::other("儲存時原檔已被替換"));
         }
         Ok(permissions)
@@ -333,11 +340,11 @@ impl Document {
             self.verify_save_target(&permissions)
         })?;
         temp.as_file().set_permissions(permissions)?;
-        // Capture identity before publication so no fallible reopen follows a save.
+        // Derive identity from the same writer after the rename, never by reopening the name.
         let replacement = Handle::from_file(temp.as_file().try_clone()?)?;
         temp.publish(&self.path, true)?;
         self.original = Arc::new(SavedFile {
-            identity: replacement,
+            identity: FileIdentity::published(replacement),
             text,
         });
         self.version = revision;
@@ -757,6 +764,84 @@ mod tests {
             assert!(doc.save(0, 1, "mine".into()).is_err());
             assert_eq!(fs::read(&path).unwrap(), data);
         }
+    }
+
+    #[test]
+    fn published_identity_uses_the_writer_even_after_another_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.md");
+        let moved = dir.path().join("moved.md");
+        fs::write(&path, "old").unwrap();
+        let mut pending = PendingFile::new_in(dir.path()).unwrap();
+        pending.as_file_mut().write_all(b"saved").unwrap();
+        let writer = Handle::from_file(pending.as_file().try_clone().unwrap()).unwrap();
+        pending.publish(&path, true).unwrap();
+        fs::rename(&path, &moved).unwrap();
+        fs::write(&path, "saved").unwrap();
+        let published = FileIdentity::published(writer);
+        assert!(
+            published
+                .matches(&Handle::from_path(moved).unwrap())
+                .unwrap()
+        );
+        assert!(
+            !published
+                .matches(&Handle::from_path(path).unwrap())
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn moved_parent_does_not_rebind_a_saved_note_or_pending_disk_check() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("book");
+        let moved = root.path().join("moved");
+        fs::create_dir(&folder).unwrap();
+        let note = folder.join("draft.md");
+        fs::write(&note, "first").unwrap();
+        let mut doc = Document::open(&note).unwrap();
+        doc.save(0, 1, "saved".into()).unwrap();
+        let check = doc.disk_check();
+        fs::rename(&folder, &moved).unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(&note, "saved").unwrap();
+        assert!(check.disk_status().is_err());
+        assert!(!doc.same_file_as(&note).unwrap());
+        assert!(doc.same_file_as(&moved.join("draft.md")).unwrap());
+        assert!(doc.save(1, 2, "retry".into()).is_err());
+        fs::rename(&folder, root.path().join("other")).unwrap();
+        fs::rename(&moved, &folder).unwrap();
+        assert!(doc.matches_disk().unwrap());
+        doc.save(1, 2, "retry".into()).unwrap();
+        assert_eq!(fs::read(&note).unwrap(), b"retry");
+        assert_eq!(
+            fs::read(root.path().join("other/draft.md")).unwrap(),
+            b"saved"
+        );
+    }
+
+    #[test]
+    fn repeated_saves_cannot_adopt_an_identical_external_copy() {
+        let (_dir, root) = crate::workspace();
+        let note = root.join("draft.md");
+        let moved = root.join("previous.md");
+        fs::write(&note, "initial").unwrap();
+        let mut doc = Document::open(&note).unwrap();
+        for revision in 1..=3 {
+            let text = format!("草稿 🌱 {revision}\r\n");
+            doc.save(revision - 1, revision, text.clone()).unwrap();
+            assert!(matches!(doc.disk_status(), Ok(DiskStatus::Unchanged)));
+            assert_eq!(fs::read(&note).unwrap(), text.as_bytes());
+        }
+        fs::rename(&note, &moved).unwrap();
+        fs::copy(&moved, &note).unwrap();
+        assert!(matches!(doc.disk_status(), Ok(DiskStatus::Modified)));
+        assert!(doc.save(3, 4, "rejected".into()).is_err());
+        assert_eq!(fs::read(&note).unwrap(), doc.text().as_bytes());
+        fs::remove_file(&note).unwrap();
+        fs::rename(&moved, &note).unwrap();
+        doc.save(3, 4, "retry".into()).unwrap();
+        assert_eq!(fs::read(&note).unwrap(), b"retry");
     }
 
     #[test]
