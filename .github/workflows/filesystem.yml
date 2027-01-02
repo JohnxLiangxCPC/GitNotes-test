@@ -29,6 +29,8 @@ jobs:
           persist-credentials: false
       - run: rustc -vV
       - run: cargo test --locked --lib
+      - name: Check clean and conflicting Markdown merges
+        run: cargo test --locked --features git2 --test merge
       - name: Exercise the Windows GNU release target
         if: runner.os == 'Windows'
         run: |

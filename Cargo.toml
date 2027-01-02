@@ -15,3 +15,14 @@ windows-sys = { version = "=0.101.0", features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "=3.27.0"
+
+# Only the desktop merge check needs libgit2. Keep the iOS harness filesystem-only.
+[dependencies.git2]
+version = "=0.20.4"
+default-features = false
+features = ["vendored-libgit2"]
+optional = true
+
+[[test]]
+name = "merge"
+required-features = ["git2"]
