@@ -40,7 +40,9 @@ def host(mode):
 
     def resume(*_):
         request = sys.stdin.readline()
-        if request == "history\n" and index == ROUNDS:
+        if request == "objects\n" and mode in DETACHED and index == ROUNDS:
+            view.evaluate_javascript("liveObjects()", -1, None, None, None, objects)
+        elif request == "history\n" and index == ROUNDS:
             view.evaluate_javascript("undoBatch()", -1, None, None, None, history)
         elif request == "edit\n" and index == ROUNDS:
             view.evaluate_javascript("editAfterUndo(undos > 0)", -1, None, None, None, history)
@@ -49,6 +51,11 @@ def host(mode):
         else:
             view.evaluate_javascript(command, -1, None, None, None, done)
         return False
+
+    def objects(webview, result, *_):
+        counts = webview.evaluate_javascript_finish(result).to_string()
+        GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, resume)
+        print(counts, flush=True)
 
     def history(webview, result, *_):
         try:
@@ -179,6 +186,13 @@ def exercise(mode):
                 inputs += batch_inputs(mode, index, expect)
         if inputs != (ROUNDS * 8 if mode in DETACHED else 10800 if mode == "keep" else 147870):
             raise RuntimeError("Unexpected input count")
+        if mode in DETACHED:
+            print("objects", file=app.stdin, flush=True)
+            nodes, kept, released, control = json.loads(receive())
+            print(mode, "first 20 still live: node, owner, released, control",
+                  nodes, kept, released, control, flush=True)
+            if control or released or kept != nodes:
+                raise RuntimeError("Detached owner was not released or collection was inconclusive")
         depth = {"editable": ROUNDS, "controlled": 0}.get(mode, ROUNDS * 3)
         for total in range(60, depth + 1, 60) if depth else [0]:
             print("history", file=app.stdin, flush=True)

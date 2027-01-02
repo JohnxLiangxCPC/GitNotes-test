@@ -190,8 +190,22 @@ function nextRound(mode) {
   return finishRound(fields);
 }
 
+// Native undo may keep a detached input and its event listeners alive.
+// Compare two synthetic owners on that same node. Release just one.
+const samples = [];
+function sampleInput(field) {
+  const owners = {kept: {}, released: {}};
+  field.addEventListener("input", () => { owners.kept.edited = true; });
+  samples.push([field, owners.kept, owners.released, {}].map(value => new WeakRef(value)));
+  owners.released = null;
+}
+function liveObjects() {
+  return JSON.stringify(samples[0].map((_, i) => samples.filter(row => row[i].deref()).length));
+}
+
 function finishRound(fields) {
   if (!panel) {
+    if (rounds < 20) sampleInput(fields[0]);
     fields[0].remove();
     if (inputs !== insertions || document.activeElement !== document.body || fields[0].isConnected)
       throw Error("Unexpected input or cleanup");
