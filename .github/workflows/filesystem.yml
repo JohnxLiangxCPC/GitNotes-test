@@ -161,6 +161,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ef3e1eec7b2137e0825d0d9606f0511c34defe30 # android-webview-origin-upgrade
+          ref: b154bfa99e3deaf3333bac1b5ed9cab8d84b01a4 # android-webview-origin-upgrade
           persist-credentials: false
       - run: bash android/test.sh ${{ matrix.api }}
