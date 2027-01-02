@@ -52,10 +52,6 @@ def verify_downloads(paths, hashes):
             raise ValueError("Expected a regular download")
         return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
-    def check(path, stream, initial):
-        if stamp(os.fstat(stream.fileno())) != initial or stamp(path.lstat()) != initial:
-            raise ValueError("Download changed during verification")
-
     with ExitStack() as stack:
         files = []
         for path in paths:
@@ -63,10 +59,17 @@ def verify_downloads(paths, hashes):
                 raise ValueError("Expected a listed regular file with its original name")
             initial = stamp(path.lstat())
             stream = stack.enter_context(path.open("rb"))
-            check(path, stream, initial)
-            files.append((path, stream, initial))
-        for path, stream, _ in files:
+            opened = stamp(os.fstat(stream.fileno()))
+            # Windows can report a different ctime via the path and handle.
+            # Still require the same file ID, size and mtime, and retain both
+            # complete stamps for independent comparisons after hashing.
+            same = initial[:-1] == opened[:-1] if os.name == "nt" else initial == opened
+            if not same or stamp(path.lstat()) != initial:
+                raise ValueError("Download changed during verification")
+            files.append((path, stream, initial, opened))
+        for path, stream, _, _ in files:
             if file_digest(stream, "sha256").hexdigest() != hashes[path.name]:
                 raise ValueError("Download does not match signed checksum")
-        for entry in files:
-            check(*entry)
+        for path, stream, initial, opened in files:
+            if stamp(os.fstat(stream.fileno())) != opened or stamp(path.lstat()) != initial:
+                raise ValueError("Download changed during verification")

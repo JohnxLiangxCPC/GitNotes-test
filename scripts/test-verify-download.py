@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -149,20 +150,28 @@ class DownloadTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows file metadata")
     def test_new_downloads_keep_identity_on_open(self):
-        fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
         payload = self.file.read_bytes()
         for i in range(256):
             path = self.file.with_name(f"fresh-{i}.zip")
             path.write_bytes(payload)
-            before = path.lstat()
-            with path.open("rb") as stream:
-                opened = os.fstat(stream.fileno())
-                after = path.lstat()
-                for name in fields:
-                    values = [getattr(record, name) for record in (before, opened, after)]
-                    if len(set(values)) != 1:
-                        self.fail(f"file {i}, {name}: path, handle, path = {values}")
             verify_download(path, {path.name: sha256(payload).hexdigest()})
+
+    def test_handle_ctime_must_stay_stable(self):
+        self.sign(self.row)
+        hashes = self.verify()
+        initial = self.file.lstat()
+        fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns")
+        different = SimpleNamespace(**{k: getattr(initial, k) for k in fields},
+                                    st_ctime_ns=initial.st_ctime_ns + 100)
+        with patch("verify_download.os.fstat", return_value=different):
+            if os.name == "nt":
+                verify_download(self.file, hashes)
+            else:
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    verify_download(self.file, hashes)
+        with patch("verify_download.os.fstat", side_effect=[initial, different]):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                verify_download(self.file, hashes)
 
     def test_changed_after_last_read_is_not_verified(self):
         self.sign(self.row)
