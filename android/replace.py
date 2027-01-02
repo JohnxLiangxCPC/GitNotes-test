@@ -97,12 +97,20 @@ def anr_process(focus):
 
 
 def wait_for_system(focus):
-    # Only the disposable AVD's launcher or System UI may block the fixture.
-    match = re.fullmatch(r"Window\{[\da-fA-F]+ u0 Application Not Responding: com\.android\.(launcher3|systemui)\}", focus)
-    if not match:
-        if "Application Not Responding" in focus:
-            raise RuntimeError(f"Unexpected ANR during native fallback: {anr_process(focus)}")
+    if "Application Not Responding" not in focus:
         return False
+    process = anr_process(focus)
+    if process == "com.google.android.apps.nexuslauncher" and sys.argv[2] == "35":
+        # Check the image's system packages and actual HOME resolution. A
+        # similar name, an installed test APK or a secondary user cannot qualify.
+        system_apps = shell("pm", "list", "packages", "-s", "--user", "0", process)
+        home = shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+        if ("package:" + process not in system_apps.splitlines()
+                or not home.splitlines() or not home.splitlines()[-1].startswith(process + "/")):
+            raise RuntimeError("Unexpected launcher identity during ANR")
+    elif process not in ("com.android.launcher3", "com.android.systemui"):
+        raise RuntimeError(f"Unexpected ANR on test AVD: {process}")
     tree = hierarchy()
     if tree is None:
         return False
@@ -117,7 +125,7 @@ def wait_for_system(focus):
     x, y, right, bottom = map(int, bounds.groups())
     if x >= right or y >= bottom or focused_window() != focus:
         return False
-    print("Waiting once for AVD", match[1], flush=True)
+    print("Waiting once for AVD", process, flush=True)
     shell("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
     return True
 
@@ -408,16 +416,30 @@ def interrupt_and_upgrade(package, update, rollback):
     print("PASS first recovery after interrupted write and upgrade", package, update, flush=True)
 
 
-if sys.argv[2] == "35":
+def check_home():
     # Boot completion can precede a responsive launcher on a fresh AVD.
     home = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
                  "-c", "android.intent.category.HOME")
     if "Status: ok" not in home:
         raise RuntimeError("AVD home activity did not start")
     check_session(shell, server)
-    focus = focused_window()
-    if "Application Not Responding" in focus:
-        raise RuntimeError(f"ANR before the first fixture launch: {anr_process(focus)}")
+    deadline = monotonic() + 30
+    waited = False
+    while monotonic() < deadline:
+        focus = focused_window()
+        if "Application Not Responding" in focus:
+            if not waited:
+                waited = wait_for_system(focus)
+        elif re.fullmatch(r"Window\{[\da-fA-F]+ u0 (?:com\.google\.android\.apps\.nexuslauncher|"
+                          r"com\.android\.launcher3)/[^ ]+\}", focus):
+            check_session(shell, server)
+            return
+        sleep(.5)
+    raise RuntimeError("AVD launcher never regained focus")
+
+
+if sys.argv[2] == "35":
+    check_home()
 
 for name, rejection in [("baseline", None), ("equal", None),
                         ("older", "INSTALL_FAILED_VERSION_DOWNGRADE"),
