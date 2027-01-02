@@ -8,7 +8,7 @@ on:
         description: Test group to run
         type: choice
         default: all
-        options: [all, native, signatures, chromium, windows, android]
+        options: [all, native, sync, signatures, chromium, windows, android]
 
 permissions:
   contents: read
@@ -45,6 +45,20 @@ jobs:
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
         run: bash run-simulators.sh
+
+  sync:
+    name: Foreground sync recovery
+    if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'sync'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node tests/fetch-recovery.mjs
 
   # Run the reviewed public fixtures from this repository at fixed revisions.
   signatures:
