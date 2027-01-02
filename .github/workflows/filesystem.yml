@@ -1,20 +1,28 @@
-name: Native note safety
+name: Git Notes public checks
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Test group to run
+        type: choice
+        default: all
+        options: [all, native, signatures, chromium, windows, android]
 
 permissions:
   contents: read
 
 jobs:
   native:
+    name: Note safety on ${{ matrix.os }}
+    if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'native'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, windows-2022]
+        os: [macos-15-intel, windows-2022, ubuntu-24.04]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -37,3 +45,90 @@ jobs:
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
         run: bash run-simulators.sh
+
+  # Run the reviewed public fixtures from this repository at fixed revisions.
+  signatures:
+    name: Offline signatures on ${{ matrix.os }}
+    if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'signatures'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, windows-2022, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 5800b0c0dd67e2c9789f1a166008acf02f06a740 # verify-downloads
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python scripts/test-verify-download.py -v
+      - uses: actions/setup-java@v5
+        if: runner.os != 'Windows'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify recovery with a disposable keystore
+        if: runner.os != 'Windows'
+        run: python scripts/test-android-keystore.py -v
+
+  chromium:
+    name: Folder selection and native caret geometry
+    if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'chromium'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: a6b3e33c5c238612298635e9e9029d03d0d3e3a1 # chromium-folder-picker
+          path: picker
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 6f805cfdd40c51a5837f681ab326a6b9d99424a8 # chromium-caret-geometry
+          path: caret
+          persist-credentials: false
+      - name: Check compact widths and wrapped selections
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          source "$RUNNER_TEMP/ui/bin/activate"
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+          python picker/picker.py
+          python caret/caret.py
+
+  windows:
+    name: Installed WebView2 upgrade
+    if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: da8f474f2e2569da4b8926ebc72c9c39f1ab910d # windows-installed-webview
+          persist-credentials: false
+      - run: python -I build.py
+      - run: python -I check.py
+
+  android:
+    name: WebView upgrade and recovery on API ${{ matrix.api }}
+    if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    env:
+      BUILD_TOOLS_VERSION: 35.0.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 80d65972f451c4a5319041d16e2b1e08e4fe8e93 # android-webview-origin-upgrade
+          persist-credentials: false
+      - run: bash android/test.sh ${{ matrix.api }}
